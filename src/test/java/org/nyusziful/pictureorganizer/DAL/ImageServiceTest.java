@@ -36,7 +36,7 @@ public class ImageServiceTest {
         ImageDTO imageFirstDTO = new ImageDTO();
         String testHash = "TESTFIRST";
         String testType = "type";
-        imageFirstDTO.hash = testHash;
+        imageFirstDTO.mediaHash = testHash;
         imageFirstDTO.type = testType;
         Image image = imageService.getImage(imageFirstDTO);
         if (image != null)
@@ -44,14 +44,14 @@ public class ImageServiceTest {
         ImageDTO imageSearch = new ImageDTO();
         testHash = "TEST";
         testType = "type";
-        imageSearch.hash = testHash;
+        imageSearch.mediaHash = testHash;
         imageSearch.type = testType;
         image = imageService.getImage(imageSearch);
         if (image != null)
             imageService.deleteImage(image);
         ImageDTO imageSecondDTO = new ImageDTO();
         String testHash2 = "TESTSECOND";
-        imageSecondDTO.hash = testHash2;
+        imageSecondDTO.mediaHash = testHash2;
         imageSecondDTO.type = testType;
         Image image2 = imageService.getImage(imageSecondDTO);
         if (image2 != null)
@@ -64,7 +64,7 @@ public class ImageServiceTest {
         ImageDTO imageSearch = new ImageDTO();
         String testHash = "TEST";
         String testType = "type";
-        imageSearch.hash = testHash;
+        imageSearch.mediaHash = testHash;
         imageSearch.type = testType;
         Image image = new Image(testHash, testType, "test", "test");
         imageService.persistImage(image);
@@ -93,7 +93,7 @@ public class ImageServiceTest {
         ImageDTO imageFirstDTO = new ImageDTO();
         String testHash = "TESTFIRST";
         String testType = "type";
-        imageFirstDTO.hash = testHash;
+        imageFirstDTO.mediaHash = testHash;
         imageFirstDTO.type = testType;
         Image image = new Image(testHash, testType, "test", "test");
         imageService.persistImage(image);
@@ -109,14 +109,14 @@ public class ImageServiceTest {
         BasicFileAttributes attrs = org.nyusziful.pictureorganizer.Service.Rename.StaticTools.getFileAttributes(file);
         final Timestamp dateMod = new Timestamp(attrs.lastModifiedTime().toMillis());
         ImageDTO imageDTO = getHash(file);
-        mediafileVersionService.getMediafileVersion(imageDTO.fullhash);
+        mediafileVersionService.getMediafileVersion(imageDTO.fullHash);
         final MediaFileInstance mediaFileInstance = new MediaFileInstance(folder, path, dateMod, null);
 //        mediaFileInstance.addImage(image);
         mediafileInstanceService.saveMediaFileInstance(mediaFileInstance);
 
         ImageDTO imageSecondDTO = new ImageDTO();
         String testHash2 = "TESTSECOND";
-        imageSecondDTO.hash = testHash2;
+        imageSecondDTO.mediaHash = testHash2;
         imageSecondDTO.type = testType;
         Image image2 = new Image(testHash, testType, "test", "test");
         imageService.persistImage(image2);

@@ -9,7 +9,6 @@ import java.io.File;
 import java.util.Arrays;
 import java.util.List;
 
-import org.junit.Ignore;
 import org.junit.Test;
 import static org.junit.Assert.*;
 import org.junit.runner.RunWith;
@@ -91,8 +90,8 @@ public class HashTest {
     public void testHash() {
         File file = new File(this.getClass().getClassLoader().getResource(filename).getFile());
         ImageDTO result = MediaFileHash.getHash(file);
-        assertEquals("Hash of file(" + filename + ") counted: " + result.hash + " awaited: " + Hash, Hash, result.hash);
-        assertEquals("MD5 of file(" + filename + ") counted: " + result.fullhash + " awaited: " + fullHash, fullHash, result.fullhash);
+        assertEquals("Hash of file(" + filename + ") counted: " + result.mediaHash + " awaited: " + Hash, Hash, result.mediaHash);
+        assertEquals("MD5 of file(" + filename + ") counted: " + result.fullHash + " awaited: " + fullHash, fullHash, result.fullHash);
     }
 
     public HashTest(TestData data) {

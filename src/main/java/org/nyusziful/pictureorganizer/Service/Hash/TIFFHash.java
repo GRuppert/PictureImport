@@ -6,7 +6,6 @@
 package org.nyusziful.pictureorganizer.Service.Hash;
 
 import java.io.*;
-import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -356,7 +355,7 @@ public class TIFFHash implements Hasher {
                     scan(tiffMediaFileStruct, 0L);
                     byte[] digest = tiffMediaFileStruct.getDigestBytes();
                     if (digest != null && !Arrays.equals(digest, digestDef)) {
-                        imageDTO.hash = MediaFileHash.processHash(digest);
+                        imageDTO.mediaHash = MediaFileHash.processHash(digest);
                     }
                 } catch (FileNotFoundException e) {
                     tiffMediaFileStruct.setTerminationMessage("File couldn't be opened.");

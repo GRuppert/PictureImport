@@ -9,12 +9,10 @@ import java.io.*;
 import java.lang.reflect.Array;
 import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.nio.charset.StandardCharsets;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -533,7 +531,7 @@ public class JPGHash implements Hasher {
 
             byte[] digest = md5Digest.digest();
             if (digest != null && !Arrays.equals(digest, digestDef)) {
-                imageDTO.hash = MediaFileHash.processHash(digest);
+                imageDTO.mediaHash = MediaFileHash.processHash(digest);
             }
             imageDTO.exifBackup = fileStruct.isBackup();
         }  catch(Exception e) {

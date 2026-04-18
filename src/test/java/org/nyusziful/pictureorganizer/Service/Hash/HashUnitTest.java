@@ -399,6 +399,6 @@ public class HashUnitTest {
                 .getResource("K2007-05-0_5@09-1_2-12(+0200)(Sat)-d41d8cd98f00b204e9800998ecf8427e-d41d8cd98f00b204e9800998ecf8427e-IMAG0017.JPG")
                 .getFile());
         ImageDTO dto = MediaFileHash.getHash(file);
-        assertNotEquals("Image hash and EXIF hash must not be equal", dto.hash, dto.exifHash);
+        assertNotEquals("Image hash and EXIF hash must not be equal", dto.mediaHash, dto.exifHash);
     }
 }

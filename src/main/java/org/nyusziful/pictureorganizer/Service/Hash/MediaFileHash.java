@@ -63,7 +63,7 @@ public class MediaFileHash {
         ImageDTO hash2 = getHash(new File("e:\\Work\\Testfiles\\failingmp4\\diff\\1\\V6_K2017-08-3_1@16-2_6-35(+0200)(Thu)-d2054e7f9e485f415a5e7bcc8b35b835-0-C0018.MP4"));
 
 */
-        System.out.println(hashJ.hash);
+        System.out.println(hashJ.mediaHash);
 //        System.out.println(hash2.hash);
     }
     /**
@@ -93,7 +93,7 @@ public class MediaFileHash {
                 while (in.read(buffer) != -1) {}
             }
             in.on(false);
-            imageDTO.fullhash = processHash(md5Digest.digest());
+            imageDTO.fullHash = processHash(md5Digest.digest());
             md5Digest.reset();
         } catch (Exception ex) {
             LOG.warn("Returning EMPTYHASH: " + ex.getMessage());
@@ -113,7 +113,7 @@ public class MediaFileHash {
     }
 
     private static void getDigest(Type type, byte[] fileContent, ImageDTO imageDTO) throws IOException {
-        imageDTO.hash = MediaFileHash.EMPTYHASH;
+        imageDTO.mediaHash = MediaFileHash.EMPTYHASH;
         switch (type) {
             case TIFF:
                 TIFFHash.readDigest(fileContent, imageDTO);
@@ -132,14 +132,14 @@ public class MediaFileHash {
                 case "avcs":
                     break;*/
             default:
-                imageDTO.hash = MediaFileHash.UNKNOWN;
+                imageDTO.mediaHash = MediaFileHash.UNKNOWN;
         }
     }
 
     protected static String processHash(byte[] digest) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < digest.length; ++i) {
-            sb.append(Integer.toHexString((digest[i] & 0xFF) | 0x100).substring(1,3));
+            sb.append(Integer.toHexString((digest[i] & 0xFF) | 0x100), 1, 3);
         }
         return sb.toString();
     }

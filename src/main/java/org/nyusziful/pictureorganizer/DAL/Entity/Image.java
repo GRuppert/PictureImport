@@ -222,7 +222,7 @@ public class Image extends TrackingEntity implements Serializable {
 
     public void correctHash(ImageDTO hash) {
         if (!valid) {
-            this.hash = hash.hash;
+            this.hash = hash.mediaHash;
             valid = true;
         }
     }

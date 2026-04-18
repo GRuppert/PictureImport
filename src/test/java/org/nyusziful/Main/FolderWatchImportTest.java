@@ -102,7 +102,7 @@ public class FolderWatchImportTest {
         assertTrue("Expected NOT_IN_DB status",
                 event.status.contains(FolderWatchService.FileStatus.NOT_IN_DB));
 
-        String canonicalHash = MediaFileHash.getHash(destJpg).hash;
+        String canonicalHash = MediaFileHash.getHash(destJpg).mediaHash;
         assertNotNull("Canonical hash must not be null for a valid JPEG", canonicalHash);
         assertNotEquals("Source JPEG must be a readable JPEG with media data",
                 MediaFileHash.EMPTYHASH, canonicalHash);

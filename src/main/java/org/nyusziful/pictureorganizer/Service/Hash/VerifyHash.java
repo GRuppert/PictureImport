@@ -6,7 +6,6 @@ import org.nyusziful.pictureorganizer.UI.StaticTools;
 
 import javax.swing.*;
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 
 public class VerifyHash {
@@ -33,7 +32,7 @@ public class VerifyHash {
             previous.remove(fileName);
             if (hashes == null) sb.append("new");
             else {
-                sb.append("image ").append(hashes.getKey().equals(hash.hash) ? "matching" : "CHANGED");
+                sb.append("image ").append(hashes.getKey().equals(hash.mediaHash) ? "matching" : "CHANGED");
                 sb.append(" exif ").append(hashes.getValue().equals(hash.exifHash) ? "matching" : "CHANGED");
             }
             sb.append(" " + fileName + "\n");

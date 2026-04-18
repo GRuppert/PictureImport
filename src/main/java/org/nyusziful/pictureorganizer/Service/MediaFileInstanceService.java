@@ -402,7 +402,7 @@ public class MediaFileInstanceService {
                 Image image;
                 image = imageService.getImage(imageDTO, true);
                 if (image == null) {
-                    image = new Image(imageDTO.hash, imageDTO.type, meta.make, meta.model);
+                    image = new Image(imageDTO.mediaHash, imageDTO.type, meta.make, meta.model);
                     whatToSave.add("image");
                 } else if (image.getCamera_model() == null) {
                     image.setCamera_model(meta.model);
@@ -415,17 +415,17 @@ public class MediaFileInstanceService {
 
                 MediaFile mediaFile = newInstance ? null : mediaFileInstance.getMediaFileVersion().getMediaFile();
 
-                MediaFileVersion mediafileVersion = MediaFileVersionService.getInstance().getMediafileVersion(imageDTO.fullhash);
+                MediaFileVersion mediafileVersion = MediaFileVersionService.getInstance().getMediafileVersion(imageDTO.fullHash);
                 if (mediafileVersion == null) {
-                    MediaFile fromDB = MediaFileService.getInstance().getMediafileByImage(imageDTO.hash, imageDTO.type, meta.shotnumber);
+                    MediaFile fromDB = MediaFileService.getInstance().getMediafileByImage(imageDTO.mediaHash, imageDTO.type, meta.shotnumber);
                     if (mediaFile == null) mediaFile = fromDB;
                     else if (!mediaFile.equals(fromDB)) notes += " New versions (id="+mediafileVersion.getId()+") MediaFile doesn't match with the old (id=" + mediaFileInstance.getMediaFileVersion().getId() + ") ones.";
-                    mediaFile = MediaFileService.getInstance().getMediafileByImage(imageDTO.hash, imageDTO.type, meta.shotnumber);
+                    mediaFile = MediaFileService.getInstance().getMediafileByImage(imageDTO.mediaHash, imageDTO.type, meta.shotnumber);
                     if (mediaFile == null) {
                         mediaFile = MediaFileService.getInstance().createMediaFile(name, meta);
                         whatToSave.add("mediaFile");
                     }
-                    mediafileVersion = MediaFileVersionService.getInstance().createMediaFileVersion(name, meta, imageDTO, fileSize, mediaFile, newInstance ? null : mediaFileInstance.getMediaFileVersion(), MediaFileHash.EMPTYHASH.equals(imageDTO.hash));
+                    mediafileVersion = MediaFileVersionService.getInstance().createMediaFileVersion(name, meta, imageDTO, fileSize, mediaFile, newInstance ? null : mediaFileInstance.getMediaFileVersion(), MediaFileHash.EMPTYHASH.equals(imageDTO.mediaHash));
                     mediafileVersion.getMedia().add(MediaFileVersionService.getInstance().createMedia(mediafileVersion, image, meta, Media.MediaType.MAIN));
                     whatToSave.add("version");
                 } else if (!newInstance) {

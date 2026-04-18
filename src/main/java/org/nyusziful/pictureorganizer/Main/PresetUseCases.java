@@ -828,8 +828,8 @@ public class PresetUseCases {
                 }});
             for(int i = 0; i < content.length; i++) {
                 ImageDTO image = getHash(content[i]);
-                str.append(image.hash + "\t" + content[i] + "\n");
-                content[i].renameTo(new File(content[i].getParentFile() + "\\" + image.hash + content[i].getName()));
+                str.append(image.mediaHash + "\t" + content[i] + "\n");
+                content[i].renameTo(new File(content[i].getParentFile() + "\\" + image.mediaHash + content[i].getName()));
             }
         }
         return str;

@@ -128,7 +128,7 @@ public class FolderWatchService {
         Set<FileStatus> status = EnumSet.noneOf(FileStatus.class);
 
         ImageDTO dto = MediaFileHash.getHash(file);
-        String canonicalHash = (dto != null) ? dto.hash : MediaFileHash.EMPTYHASH;
+        String canonicalHash = (dto != null) ? dto.mediaHash : MediaFileHash.EMPTYHASH;
 
         // 1. Check database
         if (!hashChecker.isInDatabase(canonicalHash)) {

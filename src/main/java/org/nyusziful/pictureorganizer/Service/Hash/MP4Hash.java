@@ -5,9 +5,7 @@
  */
 package org.nyusziful.pictureorganizer.Service.Hash;
 
-import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
-import java.io.File;
 import java.io.IOException;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
@@ -86,7 +84,7 @@ public class MP4Hash implements Hasher {
             } while(!EOF);
             byte[] digest = md5Digest.digest();
             if (digest != null && !Arrays.equals(digest, digestDef)) {
-                imageDTO.hash = MediaFileHash.processHash(digest);
+                imageDTO.mediaHash = MediaFileHash.processHash(digest);
             }
         }  catch(Exception e) {
         }

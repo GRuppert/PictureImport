@@ -43,7 +43,7 @@ public class ImportService {
      */
     public String computeCanonicalHash(File file) {
         ImageDTO dto = MediaFileHash.getHash(file);
-        return (dto != null && dto.hash != null) ? dto.hash : MediaFileHash.EMPTYHASH;
+        return (dto != null && dto.mediaHash != null) ? dto.mediaHash : MediaFileHash.EMPTYHASH;
     }
 
     /**

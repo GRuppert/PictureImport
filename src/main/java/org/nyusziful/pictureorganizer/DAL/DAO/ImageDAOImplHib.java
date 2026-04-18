@@ -7,12 +7,9 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityTransaction;
 import jakarta.persistence.Query;
 import jakarta.persistence.TypedQuery;
-import jakarta.persistence.criteria.CriteriaBuilder;
-import jakarta.persistence.criteria.CriteriaQuery;
-import jakarta.persistence.criteria.Root;
+
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 public class ImageDAOImplHib extends CRUDDAOImpHib<Image> implements ImageDAO {
     @Override
@@ -27,7 +24,7 @@ public class ImageDAOImplHib extends CRUDDAOImpHib<Image> implements ImageDAO {
         List<Image> results = new ArrayList<>();
         try{//LEFT JOIN FETCH i.mediaFiles
             TypedQuery<Image> typedQuery = entityManager.createQuery("SELECT i from Image i WHERE i.hash=:hash AND i.type=:type AND i.valid=true", Image.class);
-            typedQuery.setParameter("hash", image.hash);
+            typedQuery.setParameter("hash", image.mediaHash);
             typedQuery.setParameter("type", image.type);
             results = typedQuery.getResultList();
             if (!batch) transaction.commit();

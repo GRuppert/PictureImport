@@ -16,7 +16,7 @@ public class HashToFile {
         try (FileOutputStream fileOutputStream = new FileOutputStream(output)) {
             for (File file : folder.listFiles(a-> StaticTools.supportedFileType(a))) {
                 final ImageDTO hash = MediaFileHash.getHash(file);
-                String outline = "Image Hash:" + hash.hash + " Exif Hash:" + hash.exifHash + " " + file.getName() + "\n";
+                String outline = "Image Hash:" + hash.mediaHash + " Exif Hash:" + hash.exifHash + " " + file.getName() + "\n";
                 fileOutputStream.write(outline.getBytes(StandardCharsets.UTF_8));
             }
         } catch (Exception ex) {
