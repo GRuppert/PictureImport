@@ -160,8 +160,8 @@ public class FolderWatchImportTest {
         String embeddedHash = importService.readCanonicalHashFromFile(destJpg);
         assertEquals("Embedded hash must match canonical hash", canonicalHash, embeddedHash);
 
-        // The only structural difference must be the new COMMENT segment
-        assertOnlyCommentAdded(originalBytes, originalStruct, modifiedBytes, destJpg, canonicalHash);
+        // The only structural difference must be the new XMP APP1 segment
+        assertOnlyXmpAdded(originalBytes, originalStruct, modifiedBytes, destJpg, canonicalHash);
 
         // Drain any events that might have been queued while we were paused
         assertTrue("No unexpected events should have been delivered while paused",
@@ -179,17 +179,18 @@ public class FolderWatchImportTest {
 
     /**
      * Asserts that the only difference between {@code originalBytes} and
-     * {@code modifiedBytes} is the insertion of a single COMMENT segment
-     * immediately after the SOI, containing the expected canonical hash.
+     * {@code modifiedBytes} is the insertion of a single XMP APP1 segment
+     * immediately after the SOI, whose payload starts with the standard
+     * {@code http://ns.adobe.com/xap/1.0/\0} prefix.
      */
-    private static void assertOnlyCommentAdded(
+    private static void assertOnlyXmpAdded(
             byte[] originalBytes,
             JPEGMediaFileStruct originalStruct,
             byte[] modifiedBytes,
             File modifiedFile,
             String canonicalHash) throws IOException {
 
-        // Modified file must be LARGER (new COMMENT segment was added)
+        // Modified file must be LARGER (new XMP APP1 segment was added)
         assertTrue("Modified file must be larger than original",
                 modifiedBytes.length > originalBytes.length);
 
@@ -198,29 +199,36 @@ public class FolderWatchImportTest {
         List<JPEGSegment> origSegs = originalStruct.getSegments();
         List<JPEGSegment> modSegs = modifiedStruct.getSegments();
 
-        // Exactly one new segment (the COMMENT) was inserted
+        // Exactly one new segment (the XMP APP1) was inserted
         assertEquals("Modified JPEG should have exactly one more segment than original",
                 origSegs.size() + 1, modSegs.size());
 
-        // The new segment must be a COMMENT (0xFE = 254)
-        JPEGSegment commentSeg = null;
+        // The new segment must be an APP1 (0xE1) whose on-disk payload starts with
+        // the XMP namespace prefix. Multiple APP1 segments can exist (EXIF, BACKUPID),
+        // so we must both match the marker AND verify the 29-byte prefix at offset 4.
+        JPEGSegment xmpSeg = null;
+        byte[] xmpPrefix = "http://ns.adobe.com/xap/1.0/\0".getBytes();
         for (JPEGSegment seg : modSegs) {
-            if (seg.getMarker() == 0xFE) {
-                commentSeg = seg;
-                break;
+            if (seg.getMarker() != 0xE1) continue;
+            int payloadStart = (int) seg.getStartAddress() + 4;
+            if (payloadStart + xmpPrefix.length > modifiedBytes.length) continue;
+            boolean match = true;
+            for (int i = 0; i < xmpPrefix.length; i++) {
+                if (modifiedBytes[payloadStart + i] != xmpPrefix[i]) { match = false; break; }
             }
+            if (match) { xmpSeg = seg; break; }
         }
-        assertNotNull("Modified JPEG must contain a COMMENT segment", commentSeg);
+        assertNotNull("Modified JPEG must contain an XMP APP1 segment", xmpSeg);
 
         // SOI (2 bytes) of both files must be identical
         assertEquals("SOI first byte",  originalBytes[0], modifiedBytes[0]);
         assertEquals("SOI second byte", originalBytes[1], modifiedBytes[1]);
 
-        // Bytes after the COMMENT segment in the modified file must match
+        // Bytes after the XMP segment in the modified file must match
         // the bytes after SOI in the original file — i.e., the rest is untouched.
-        int commentEnd = (int)(commentSeg.getStartAddress() + commentSeg.getLength());
+        int xmpEnd = (int)(xmpSeg.getStartAddress() + xmpSeg.getLength());
         int originalOffset = 2; // skip SOI
-        int modifiedOffset  = commentEnd; // skip SOI + COMMENT
+        int modifiedOffset  = xmpEnd; // skip SOI + XMP APP1
 
         assertEquals("Tail length mismatch: modified file length unexpected",
                 originalBytes.length - originalOffset,
