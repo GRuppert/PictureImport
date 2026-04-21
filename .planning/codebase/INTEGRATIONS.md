@@ -4,147 +4,133 @@
 
 ## APIs & External Services
 
-No network-facing APIs (REST, GraphQL, gRPC, cloud SDKs) are integrated. PictureImport is an offline desktop application; every "integration" is either a local process, a bundled JVM library, or the local filesystem. Detected integration surfaces below:
+**External CLI tools (invoked via `ProcessBuilder`):**
+- **ExifTool** (Phil Harvey's `exiftool`) - must be on system `PATH`
+  - Used for: reading/writing EXIF, XMP, IPTC metadata; extracting thumbnails; renaming-friendly tag rewrites
+  - Entry points:
+    - `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteET.java` (lines 28, 51, 141, 149, 156, 212 — batch/streaming pipeline, chunk size 100)
+    - `src/main/java/org/nyusziful/pictureorganizer/Service/TimeShift/StaticTools.java` (line 35 — thumbnail extraction `exiftool -b -ThumbnailImage -w thmb/%d%f_thmb.jpg .`)
+    - `src/main/java/org/nyusziful/pictureorganizer/Main/PresetUseCases.java` (lines 283, 389–492 — ad-hoc/demo invocations)
+  - No authentication required
 
-**External Process (shelled out):**
-- **ExifTool** (Phil Harvey's `exiftool` binary) — Required on `PATH`.
-  - Invoker: `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteET.java`
-    - `exifTool(String[] parameters, File directory)` uses `Runtime.getRuntime().exec(parameters, null, directory)` with two reader threads for stdout/stderr on `ISO-8859-1`.
-    - `exifTool_builder(...)` is an alternative `ProcessBuilder`-based implementation (currently unused).
-  - Facade: `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifService.java` exposes `getExif(...)`, `createXmp(File)`, `updateExif(List<String>, File)`, `addXmpHistoryEvent(...)`.
-  - Used by:
-    - `src/main/java/org/nyusziful/Main/ImportService.java#importFile(File)` — appends an IMPORT event to `xmpMM:History` (best-effort, catches `RuntimeException` from a missing binary and logs a warning without failing the import).
-    - `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/XmpHistoryWriter.java#writeXmpToImageViaExifTool` — writes mutated XMP back into JPEGs via `-xmp<=<tmp>.xmp`.
-  - Failure mode: if `exiftool` is not on `PATH`, a `RuntimeException` surfaces from the shell call; `ImportService.importFile` downgrades it to a `WARN` log so DB + embedded image hash writes still succeed.
+**Embedded SDKs (no network):**
+- **drewnoakes/metadata-extractor** 2.19.0 - native Java EXIF/XMP/IPTC reading (alternative path to ExifTool)
+  - `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteIMR.java` (IMR = "in-memory reader")
+  - `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifService.java`
+  - `src/main/java/org/nyusziful/pictureorganizer/Service/Comparison/Duplicate.java`
+- **Adobe XMP Core** 6.1.11 - XMP packet parsing (`com.adobe.internal.xmp.*` imports in `ExifReadWriteIMR.java`)
+- **Garmin FIT SDK** 2.0.20.16 - shipped as `src/main/resources/fit.jar` (system-scoped dependency); no live `import com.garmin` in source — currently dormant/future integration for fitness-device timestamps
 
-**External Process (minor):**
-- **Windows `cmd /c vol`** — `src/main/java/org/nyusziful/pictureorganizer/Service/DriveService.java:30` shells out (`Runtime.getRuntime().exec("cmd /c vol "+ letter + ":")`) to read Windows drive labels. Windows-only.
-- **PowerShell `Get-FileHash`** — Dead/experimental code in `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java#getFullHashPS` (builds a `powershell.exe Get-ChildItem ... | Get-FileHash -Algorithm MD5 >> e:\ps.md5` pipeline). Not invoked from the active import path.
-
-**In-process libraries (bundled JARs, treated as integrations because they parse external container formats):**
-- **metadata-extractor** (`com.drewnoakes:metadata-extractor:2.19.0`) - Reads EXIF/XMP/container metadata from JPEG, TIFF (incl. ARW/DNG/NEF), PNG, BMP, GIF, AVI, QuickTime/MOV, MP4, HEIF. Entry points in `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteIMR.java#readDrew` and `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/XmpHistoryWriter.java#readXmpMetaFromImage`.
-- **Adobe XMP Core** (`com.adobe.xmp:xmpcore:6.1.11`) - Mutates and serialises XMP packets. Used in `XmpHistoryWriter.java` to register the proprietary `porg` namespace (`https://pictureorganizer.nyusziful.org/xmp/1.0/`) and append `xmpMM:History` structs with `stEvt:`/`porg:` fields. `XMPMetaFactory.serializeToBuffer(..., SerializeOptions().setUseCompactFormat(true))` is used before ExifTool embeds the result.
-- **Garmin FIT SDK** (`com.garmin.fit:FIT:2.0.20.16`, system-scoped jar at `src/main/resources/fit.jar`) - Declared as a system dependency; imported by `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/IfdNames.java` and `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java`. Not exercised from the filesystem-watch/import flow analysed here.
+**No HTTP/REST clients detected.** No `OkHttp`, `Retrofit`, `Apache HttpClient`, `RestTemplate`, or JDK `HttpClient` usages found. The application is fully offline aside from JDBC to MySQL.
 
 ## Data Storage
 
 **Databases:**
-- **MySQL 8** (production/dev)
-  - Connection: `jdbc:mysql://127.0.0.1:3306/pictureorganizer` (PROD) or `jdbc:mysql://127.0.0.1:3306/devpictureorganizer` (DEV), with `useUnicode=yes&characterEncoding=UTF-8`.
-  - Credentials: `picture`/`picture`, hardcoded in `src/main/resources/META-INF/persistence.xml` (lines 32-33).
-  - Driver: `mysql:mysql-connector-java:8.0.29`.
-  - Client: Hibernate 6.4.4.Final via Jakarta Persistence.
-  - Pool: c3p0 (`hibernate-c3p0` + `src/main/resources/c3p0.properties`).
-  - Schema: managed externally via scripts in `src/main/resources/SQL/` (`schema.sql`, `duplicateSchema.sql`, `Drive20231217.sql`, `EmplyTables20231217.sql`, `VersionCleanUpHelper.sql`) and project-root ad-hoc scripts (`createDB.sql`, `albums.sql`, `migration_of_media_file.sql`, `check_migration.sql`, `non-hashed_duplicates.sql`, `original_names.sql`, `query.sql`). Hibernate `hbm2ddl.auto=validate` at runtime.
-  - Entrypoint: `src/main/java/org/nyusziful/pictureorganizer/DAL/JPAConnection.java` (singleton, mode enum `TEST`/`DEV`/`PROD`, defaults to `PROD`). Secondary `src/main/java/org/nyusziful/pictureorganizer/DAL/HibConnection.java` builds a bare Hibernate `SessionFactory` from `persistence.xml`.
-  - DAOs: `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/` (e.g. `MediaFileVersionDAOImplHib`).
-- **H2 in-memory** (test-only)
-  - Persistence unit: `h2-picture` in `src/main/resources/META-INF/persistence.xml`.
-  - URL: `jdbc:h2:mem:testpictorg;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE`, user `sa`.
-  - Dialect: `org.hibernate.dialect.H2Dialect`; `hbm2ddl.auto=create-drop`.
-  - Activated via `JPAConnection.setMode(DBMode.TEST)` before `getInstance()`.
+- **MySQL 8.0** (primary, production-like)
+  - JDBC URL template (built at runtime in `src/main/java/org/nyusziful/pictureorganizer/DAL/JPAConnection.java:30`): `jdbc:mysql://127.0.0.1:3306/{test|dev|}pictureorganizer?useUnicode=yes&characterEncoding=UTF-8`
+  - Schemas: `pictureorganizer` (PROD), `devpictureorganizer` (DEV), `testpictureorganizer` (TEST); switched by `JPAConnection.DBMode` enum (`TEST`, `DEV`, `PROD`)
+  - Driver: `com.mysql.cj.jdbc.Driver` (`mysql-connector-java:8.0.29`)
+  - JPA provider: Hibernate 6.4.4.Final via persistence unit `mysql-picture` in `src/main/resources/META-INF/persistence.xml`
+  - Dialect: `org.hibernate.dialect.MySQLDialect`
+  - Schema policy: `hibernate.hbm2ddl.auto=validate` — Hibernate does NOT auto-create or migrate; schema must pre-exist
+  - Connection pool: C3P0 (`org.hibernate.orm:hibernate-c3p0`), tuned in `src/main/resources/c3p0.properties` (unreturned-connection timeout 2s, debug stack traces enabled)
+  - Session bootstrap: `src/main/java/org/nyusziful/pictureorganizer/DAL/HibConnection.java` (singleton `SessionFactory` built via `StandardServiceRegistryBuilder().configure()`)
+  - EntityManager bootstrap: `src/main/java/org/nyusziful/pictureorganizer/DAL/JPAConnection.java` (singleton `EntityManagerFactory`; injects `jdbc.url` with mode-dependent schema prefix)
+  - Credentials are HARDCODED in `src/main/resources/META-INF/persistence.xml:32-33` as `picture` / `picture` — committed to git (see CONCERNS analysis)
+  - Legacy Hibernate config retained at `src/main/resources/old.hibernate.cfg.xml` (references old IP `192.168.0.54` and second-level cache `EhCacheRegionFactory`)
+
+- **MS Access (legacy, dead code)** via UCanAccess driver
+  - `src/main/java/org/nyusziful/pictureorganizer/DAL/DBConnection.java:14-25` opens `jdbc:ucanaccess://e:/Pictures.accdb` through `net.ucanaccess.jdbc.UcanaccessDriver`
+  - UCanAccess is NOT declared in `pom.xml` — this path would fail at runtime; appears abandoned
+
+- **Direct JDBC (legacy, dead code)** to `jdbc:mysql://192.168.0.54:3306/picture` in `DBConnection.java:32` — bypasses Hibernate; retained for historical reference
+
+**Entities (23 JPA classes under `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/`):**
+- Core: `Drive`, `Folder`, `MediaDirectory`, `MediaFile`, `MediaFileInstance`, `MediaFileVersion`, `Image`, `Media`, `MetaData`
+- Subtype trees: `JPGMedia*`, `RAWMedia*`, `VideoMedia*` variants of Media/MediaFile/Version/Instance
+- Tables referenced: `drive`, `folder`, `media_directory`, `media_file`, `media_file_version`, `media_file_instance`, `media_image`, `image`, `meta_data`, `media_file_old`
+
+**Schema artefacts (SQL files):**
+- `createDB.sql` - full DDL dump for `pictureorganizer` schema
+- `src/main/resources/SQL/schema.sql` - `CREATE SCHEMA devpictureorganizer ... utf8mb4_0900_as_cs`
+- `src/main/resources/SQL/Drive20231217.sql` - seed/restore of `drive` table (MySQL 8.0.19 dump)
+- `src/main/resources/SQL/EmplyTables20231217.sql` - empty-table bootstrap
+- `src/main/resources/SQL/duplicateSchema.sql` - clones `pictureorganizer` tables into `devpictureorganizer`
+- `src/main/resources/SQL/VersionCleanUpHelper.sql` - maintenance queries for versions
+- Project-root scripts: `albums.sql`, `check_migration.sql`, `creating_media_files.sql`, `duplicates.sql`, `migration_of_media_file.sql`, `non-hashed_duplicates.sql`, `original_names.sql`, `query.sql`
 
 **File Storage:**
-- Local filesystem only. No S3 / Azure Blob / GCS / network share abstractions detected.
-- Media files live on the user's drives (Windows paths like `G:\Pictures\Photos\...` hard-coded in `main(...)` stubs of `MediaFileHash`, `ExifReadWriteIMR`, `ExifReadWriteET`).
-- Integrity sidecars: for each JPEG the importer writes a `<file>.bak` EXIF backup (`BACKUPID` APP1 segment + `.bak` sidecar) via `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java#addBackupExif`.
-- Logs roll to `../pictureOrganizer/logs/logAllfile.log` (config: `src/main/resources/log4j2.xml`).
+- **Local filesystem** - the application's core domain (it organises pictures)
+  - Input/output directories configured via JavaFX UI and persisted in Java `Preferences` (per-user registry/plist), keys `InputDirectory`/`OutputDirectory` in `src/main/java/org/nyusziful/pictureorganizer/Main/CommonProperties.java`
+  - Copy/move semantics: `WriteMethod.MOVE` default, overwrite flag (`CommonProperties.overwrite`)
+  - File I/O primarily via `java.nio.file.*`, `java.io.File`, and `org.apache.commons.io.*` helpers (used in 8 source files)
+  - Hash/segment readers manipulate raw bytes via custom `RandomAccessByteStream` / `BufferedRandomAccessFile` in `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/`
 
 **Caching:**
-- In-process `ConcurrentHashMap` at `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java#CACHE` keyed by `(canonicalPath, lastModified, size)` → `ImageDTO`. Memory-only, process-lifetime.
-- JVM-managed `java.util.prefs.Preferences.userNodeForPackage(PictureOrganizer.class)` in `src/main/java/org/nyusziful/pictureorganizer/Main/CommonProperties.java` persists user-chosen input/output directories (`InputDirectory`, `OutputDirectory`) to the OS preference backing store (Windows registry).
+- **C3P0** JDBC connection pool (see above)
+- **Hibernate second-level cache + query cache** - configured in the legacy `old.hibernate.cfg.xml` with `org.hibernate.cache.ehcache.EhCacheRegionFactory`; NOT enabled in the active `persistence.xml`
+- No in-process object cache (no Caffeine/Ehcache/Guava cache on classpath)
 
 ## Authentication & Identity
 
 **Auth Provider:**
-- None. Single-user desktop application with no login, tokens, OAuth, SSO, or session management.
-- Database is authenticated via hard-coded JDBC username/password (`picture`/`picture`) in `persistence.xml` (lines 32-33). There is no auth layer above the DB.
+- None. The app is a single-user desktop application; no login, SSO, OAuth, or token system.
+- The only credentials in the codebase are the MySQL DB user (`picture` / `picture`), hardcoded in `src/main/resources/META-INF/persistence.xml`.
 
 ## Monitoring & Observability
 
 **Error Tracking:**
-- None. No Sentry / Rollbar / Bugsnag / Datadog SDK in `pom.xml`.
+- None (no Sentry, Rollbar, Crashlytics, or equivalent)
+- Errors are primarily written to logs or `System.out`; `HibConnection.java:35` swallows startup exceptions with `System.out.println(e.getMessage())`
 
 **Logs:**
-- Log4j2 + SLF4J. Config: `src/main/resources/log4j2.xml`.
-  - Console appender (`STDOUT`) and rolling file appender (`FILE`) writing to `${basePath}/logAllfile.log` with `basePath=../pictureOrganizer/logs`, 19500 KB rollover, 10 file retention.
-  - Hibernate SQL + bind parameters logged at DEBUG/TRACE; `com.mchange` (c3p0) at DEBUG.
-  - Root level: `INFO`.
-
-**Metrics:**
-- None.
+- **Log4j 2** 2.20.0 via SLF4J bridge (`log4j-slf4j2-impl`)
+- Config: `src/main/resources/log4j2.xml`
+- Appenders:
+  - `STDOUT` console appender (pattern `%-5p | %d | [%t] %C{2} (%F:%L) - %m%n`)
+  - `FILE` rolling file appender - writes to `../pictureOrganizer/logs/logAllfile.log`, 19.5 MB rotation, up to 10 retained files
+- Verbose Hibernate loggers enabled at `debug`/`trace`: `org.hibernate.SQL`, `org.hibernate.orm.jdbc.bind`, `org.hibernate.stat`, `org.hibernate.SQL_SLOW`, `org.hibernate.cache`, `com.mchange` (c3p0)
+- Root level: `INFO`
 
 ## CI/CD & Deployment
 
 **Hosting:**
-- Desktop Windows. Distribution artefacts produced by `mvn package`:
-  - `target/pictureOrganizer-3.0-SNAPSHOT-jar-with-dependencies.jar` (fat jar, `maven-assembly-plugin`).
-  - `target/hash.exe` (launch4j console wrapper, main class `org.nyusziful.pictureorganizer.Service.Hash.HashToFile`).
-  - `target/verify.exe` (launch4j GUI wrapper, main class `org.nyusziful.pictureorganizer.Service.Hash.VerifyHash`).
-  - JavaFX main app launched via `javafx-maven-plugin` or directly via `mainClass=org.nyusziful.pictureorganizer.Main.PictureOrganizer`.
+- None - desktop application distributed as Windows `.exe` (Launch4j) or fat JAR
 
 **CI Pipeline:**
-- None detected. No `.github/workflows/`, `.gitlab-ci.yml`, `Jenkinsfile`, `.circleci/`, `azure-pipelines.yml`, or `bitbucket-pipelines.yml` found at the repo root.
+- None detected - no `.github/workflows/`, `.gitlab-ci.yml`, `Jenkinsfile`, `bitbucket-pipelines.yml`, or `azure-pipelines.yml`
+- Build happens locally via `mvn package` which produces:
+  - `target/pictureOrganizer-3.0-SNAPSHOT.jar`
+  - `target/pictureOrganizer-3.0-SNAPSHOT-jar-with-dependencies.jar`
+  - `target/hash.exe` (Launch4j console wrapper over `Service.Hash.HashToFile`)
+  - `target/verify.exe` (Launch4j GUI wrapper over `Service.Hash.VerifyHash`)
 
 ## Environment Configuration
 
 **Required env vars:**
-- None read from `System.getenv(...)` in the analysed code. Configuration is via:
-  - `persistence.xml` (hardcoded DB credentials + dynamically-built URL in `JPAConnection`).
-  - `log4j2.xml` (hardcoded log path).
-  - `c3p0.properties`.
-  - Java `Preferences` (user-scoped, for input/output dirs).
+- None (app reads no `System.getenv(...)`)
+
+**Required external state:**
+- MySQL 8.0 running on `127.0.0.1:3306` with user `picture`/`picture` and schema `devpictureorganizer` populated (since `PictureOrganizer.start` hard-sets `DBMode.DEV`)
+- `exiftool` binary on `PATH`
+- Writable parent directory `../pictureOrganizer/logs/` relative to CWD (Log4j file appender)
+- JavaFX runtime modules available (JDK 21 no longer bundles them; supply via Maven plugin or `--module-path`)
 
 **Secrets location:**
-- DB credentials are committed to source control in `src/main/resources/META-INF/persistence.xml` (see CONCERNS.md when written). No `.env`, `.env.*`, `credentials.*`, or `secrets/` files detected in the repo.
-
-## Filesystem Watchers
-
-- **`java.nio.file.WatchService`** (JDK-native, `FileSystems.getDefault().newWatchService()`) — primary real-time integration point.
-  - Location: `src/main/java/org/nyusziful/Main/FolderWatchService.java`.
-  - Registers `StandardWatchEventKinds.ENTRY_CREATE` on a single `Path watchDir`. Runs a daemon thread `"FolderWatchService"` looping on `watchService.take()`.
-  - For each new `.jpg`/`.jpeg`, sleeps 200 ms (let the OS flush the file), computes the media-only hash via `MediaFileHash.getHash(file)`, then reports a `Set<FileStatus>` (`NOT_IN_DB`, `EXIF_BACKUP_MISSING`, `HASH_MISSING`) to a registered `FileEventListener`.
-  - DB existence check is delegated via the `src/main/java/org/nyusziful/Main/HashChecker.java` interface (production: Hibernate/MySQL DAL; tests: in-memory double).
-  - Exposes `pause()` / `resume()` (volatile flag) and `stop()` (interrupts the thread and closes the `WatchService`).
-
-## Metadata Extraction / Writing
-
-- **Reading (in-process)**: `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteIMR.java`
-  - `readDrew(InputStream, String name)` dispatches by extension to the appropriate metadata-extractor reader: `JpegMetadataReader`, `TiffMetadataReader` (also handles ARW/DNG/NEF), `PngMetadataReader`, `BmpMetadataReader`, `GifMetadataReader`, `AviMetadataReader`, `QuickTimeMetadataReader`, `Mp4MetadataReader`, `HeifMetadataReader`.
-  - XMP sidecars (`.xmp`) parsed directly with `XMPMetaFactory.parse(inputStream)`.
-  - Produces `Meta` DTOs populated from tags including `Model`, `Make`, `Date/Time Original`, `Offset Time Original` (`0x9011`), `Creation Time` (MP4), `xmp:Rating`, `Orientation`, Sony Makernote `Sequence Number`, `Image Quality`, `Duration`, `Keywords`, `Image Description`.
-- **Writing (via ExifTool)**: `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteET.java`
-  - `updateExif(List<String>, File)` runs `exiftool -overwrite_original <args...>` in the target directory.
-  - `createXmp(File)` generates a `.xmp` sidecar via `exiftool <file> -o <file>.xmp`.
-- **XMP History writing (hybrid)**: `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/XmpHistoryWriter.java`
-  - XMP sidecars: mutated in-memory with Adobe XMP Core and written directly (temp-file + atomic rename).
-  - JPEGs: XMP extracted via metadata-extractor, mutated with XMP Core, serialised to a `porg_xmp_*.xmp` temp file, then embedded back with `exiftool -xmp<=<tmp>`.
-  - Registers custom namespace `porg` → `https://pictureorganizer.nyusziful.org/xmp/1.0/` once in a static initialiser; appends `xmpMM:History` structs with `stEvt:when`, `stEvt:ver`, `porg:changes` (an ordered array of JSON-serialised `MetadataChange` records), and optional `porg:previousImageHash`.
-
-## Hashing (Media-content MD5)
-
-All hashing is JDK-native (`java.security.MessageDigest` with algorithm `"MD5"`, wrapped in `DigestInputStream`). No third-party hashing lib. Entry points:
-
-- **Dispatcher**: `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java`
-  - Enum `Type` maps extensions → hasher: `MP4`/`3GP` → MP4 hasher; `JPG`/`JPEG` → JPG hasher; `ARW`/`DNG`/`NEF`/`TIF`/`TIFF` → TIFF hasher.
-  - `getHash(File)` / `getHash(File, boolean forceCalc)` consult a `ConcurrentHashMap` cache keyed by `(canonicalPath, lastModified, size)` before reading the file.
-  - `compute(File)` loads the whole file into a `byte[]` (for files < `Integer.MAX_VALUE - 5`) and streams through a single `DigestInputStream` to compute the `fullHash`, then calls the per-type `readDigest(byte[], ImageDTO)` to compute the `mediaHash`.
-  - Constants: `EMPTYHASH = "X"*32`, `UNKNOWN = "Z"*32`.
-- **JPEG**: `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java` — parses APP1/APP2/COM segments (`JPEGMediaFileStruct`, `JPEGSegment`, `XmpAppSegment`), hashes only the entropy-coded image data. Writes/reads the `porg:ImageHash` and `porg:XmpIntegrity` XMP fields inline (without shelling ExifTool) and manages a `BACKUPID` APP1 segment + `.bak` sidecar.
-- **MP4/3GP**: `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MP4Hash.java` — walks the ISO-BMFF box tree, hashes only the `mdat` box payload.
-- **TIFF/RAW (ARW/DNG/NEF)**: `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java` + `TIFFMediaFileStruct`, `Ifd`, `ImageFileDirectory`, `IfdTag`, `IfdNames` — hashes IFD-referenced image strips/tiles (tags 273/324 offsets, 279/325 byte counts).
+- `.env` files: none found
+- Credentials committed in plaintext in `src/main/resources/META-INF/persistence.xml` (`picture`/`picture`)
+- No secret manager / keystore integration
 
 ## Webhooks & Callbacks
 
 **Incoming:**
-- None. No HTTP server, no webhook receivers.
+- None - no HTTP server, no listener ports opened
 
 **Outgoing:**
-- None.
+- None - no outbound HTTP calls
 
-## Email / Messaging / Notifications
-
-- None detected (no JavaMail, no Twilio, no Slack SDK, no MQ client).
+**Inter-process:**
+- Outbound `ProcessBuilder` invocations of `exiftool` (see ExifTool section above)
 
 ---
 

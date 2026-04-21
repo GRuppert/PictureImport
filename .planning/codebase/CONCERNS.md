@@ -1,262 +1,329 @@
 # Codebase Concerns
 
-**Analysis Date:** 2026-04-19
-
-PictureImport is mid-refactor (the "import orchestrator refactor, Phases 1–4" documented in `.claude/HANDOFF.md`). Several concerns below are the drivers of that refactor.
+**Analysis Date:** 2026-04-19 (version-tree section updated 2026-04-20 after commit `5c29453`)
 
 ## Tech Debt
 
-### Mid-flight refactor — Phase 1 uncommitted, Phases 2–4 outstanding
-- Issue: `.claude/HANDOFF.md:1-361` documents a four-phase refactor. Phase 1 is done in the working tree but **not committed** (HANDOFF lines 3-24). Phases 2–4 (extract `XmpStore`, push integrity into `XmpStore.update`, make `importFile` idempotent) are pending.
-- Files modified in working tree per `git status`: `src/main/java/org/nyusziful/Main/ImportService.java`, `src/main/java/org/nyusziful/Main/HashChecker.java`, `src/main/java/org/nyusziful/Main/FolderWatchService.java`, `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifService.java`, `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/XmpHistoryWriter.java`, `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java`, `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MP4Hash.java`, `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java`, `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java`.
-- Impact: `ImportIntegrationTest.happyPath_importThenEditMetadataThenAmendHistory` is red at `src/test/java/org/nyusziful/Main/ImportIntegrationTest.java:99-100` ("porg:XmpIntegrity must verify right after import"). Every caller writing XMP must remember to call `JPGHash.writeXmpIntegrity` afterwards — convention-only; `addXmpHistoryEvent` does not do it.
-- Fix approach: land Phases 2–4 per HANDOFF (introduce `XmpStore`, make `update()` recompute integrity as a post-condition, rewrite `importFile` as an idempotent state machine, delete `writeHistory`). One commit per phase.
+**Version tree — unfinished pieces in the collision/version-tree feature:**
+- Context: Parent linkage is **by design** a manual user action through the "Set as Parent" context menu on `SummaryController.SummaryTreeCell`; there is no import-time auto-inference of parents. Originals correctly have `parent_id = NULL` (`MediaFileVersion.isOriginal()` returns `parent == null`). The three commits that built this feature (`93caa14`, `be4cf0d`, `b6bc686`) took it from "roots-only" to a full navigable forest, and `b6bc686` fixed a real bug in the Set-as-Parent wiring (previous code was `parents.getOrDefault(id, new HashSet<>()).addAll(...)` — the fresh HashSet vanished; now uses `putIfAbsent` + `get` + `flush()`).
+- Resolved in commit `5c29453` (2026-04-20):
+  - ~~`MediaFileVersion.isAncestor()` infinite loop~~ — fixed by adding `parent = parent.getParent();` inside the `while` body (`MediaFileVersion.java:221`). The `setParent` cycle-detection guard now terminates.
+  - ~~`SummaryController:199` — `return` vs `continue`~~ — resolved as all-or-nothing abort by design. The `return` stays, but a `JOptionPane.showMessageDialog("<N> versions of <file> in <folder>")` now surfaces the reason before bailing, so the abort is no longer silent.
+- Concrete unfinished pieces that remain:
+  - **FileSummaryDTO context menu is a stub** — `SummaryController.java:226-233` adds three `MenuItem`s ("Set as original", "Set as invalid", "Set parent") with no `setOnAction` handlers; a catch-all `contextMenu.setOnAction` pops a debug `JOptionPane.showMessageDialog("Works on " + ids)`. The folder-level variants a few lines above are fully wired; this file-level branch was never finished.
+  - **`specificVersions` populated only on root nodes** — `MediaGeneralDAOImplHib.loadDirectoryVersions` assigns `specificVersions` only in the root-building phase. The child-building phase added in `b6bc686` never populates it, so `VersionTreeCell`'s tooltip "New Files:" section is always empty for non-root nodes.
+  - **Second parent-reconciliation pass lacks a break** — the final block in `loadDirectoryVersions` (`for (VersionDTO childNode : nodes) ... for (VersionDTO parentNode : nodes)`) calls `childNode.setParent(parentNode)` without breaking, so if multiple candidates match, the last one wins. Inconsistent with the labeled `continue nodeLoop` pattern that otherwise reads as first-match-wins.
+  - **Debug scaffolding left in place** — `public static void main` at the bottom of `MediaGeneralDAOImplHib` invoking `loadDirectoryVersions(12)` against DEV DB; `WHATSNOW` scratchpad committed with captured Hibernate DEBUG/TRACE output of a `media_file` UPDATE with most params NULL.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaGeneralDAOImplHib.java:119-243`, `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java:226-233`, `src/main/java/org/nyusziful/pictureorganizer/DTO/VersionDTO.java`, `WHATSNOW`
+- Impact: Right-click on individual file entries does nothing useful; child-node tooltips miss their "new files" summary; second-pass may assign an unstable parent when multiple candidates exist.
+- Fix approach: Wire real handlers to the `FileSummaryDTO` menu items (mirroring the folder-level handlers). Decide whether `specificVersions` should be populated for children; if yes, extend the child-building pass. Add a `break` after the second-pass `setParent` call (or document why not). Remove the debug `main()` and `WHATSNOW` capture once the feature is trusted.
 
-### `ImportService.writeHistory` is a half-reimplementation of `MediaFileInstanceService.readMediaFileInstance`
-- Issue: `src/main/java/org/nyusziful/Main/ImportService.java:47-79` persists `Image -> MediaFileVersion -> MediaFile` directly, bypassing `MediaFileInstanceService.readMediaFileInstance` at `src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileInstanceService.java` (~line 415-430). Wrong name (persists entities, doesn't write history), de-dupes nothing, never creates a `MediaFileInstance`, leaves `cameraMake`/`cameraModel`/`dateTaken` null despite `ExifService.readMeta(file, ZoneId)` being available.
-- Impact: re-running `importFile` on an already-imported file throws a `UNIQUE(odid, type)` violation because `writeHistory` always `em.persist(new Image(...))` at `ImportService.java:56-57`. No idempotency.
-- Fix approach: HANDOFF Phase 4 — delete `writeHistory`, have `importFile` delegate persistence to `MediaFileInstanceService.readMediaFileInstance`.
+**Context on recent commit messages (`b6bc686 "no clue"`, `93caa14 "... setting parent for Versions is missing"`):**
+- These short or self-deprecating messages reflect the author's memory gap after holding stale local changes for months, **not** a quality judgment on the diffs themselves. `b6bc686` in particular is the commit that took the version tree from roots-only to end-to-end navigable and fixed a real `getOrDefault` bug in the Set-as-Parent handler — it is substantive, not throwaway.
+- Do not treat these commits as "effectively unreviewed" or "rewrite into smaller commits with intent." The code content is what the author intended; only the message is terse.
+- The real risk is absence of tests around `loadDirectoryVersions` / `VersionDTO` / `SummaryController`, which is captured under *Test Coverage Gaps* below.
 
-### Double file read per import
-- Issue: `src/main/java/org/nyusziful/Main/ImportService.java:120` calls `MediaFileHash.getHash(file)`, then `writeHistory(file, imageHash)` at line 127 calls it *again* at `ImportService.java:48` — a second full-file digest pass.
-- Impact: O(filesize) wasted I/O per import — for JPG ~8 ms; for future RAW/MP4 support (30 MB – GB) catastrophic.
-- Fix approach: Phase 1 added a `ConcurrentHashMap<CacheKey, ImageDTO>` cache in `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java:75-120` — second call now hits cache. Confirm no `forceCalc=true` on the redundant call; `writeHistory` goes away entirely in Phase 4.
+**`PresetUseCases.java` is a god-file:**
+- Issue: 898 lines, mixes UI dialogs (`JOptionPane`, `JProgressBar`), use-case orchestration, file-system scanning and DB access. Much of the body is commented-out scratch code; line 297 constructs an `AnalyzingMediaFile media = null` and immediately calls `media.getProcessing()` which guarantees `NullPointerException`.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/Main/PresetUseCases.java:296-307`
+- Impact: The use-case class cannot be entered without NPE; it is also the single largest file in the code base and blocks refactoring of the Main package.
+- Fix approach: Restore `new AnalyzingMediaFile(next)` (commented on line 298) or remove the unreachable branch; split use-cases into one-file-per-scenario.
 
-### TODO/FIXME markers (31 hits)
-Notable production-side:
-- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java:112` `//TODO use it` on `addBackupExif(File, boolean)` — suggests incomplete consolidation.
-- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:224` `//TODO kills it` beside `if (ifdTag.tagId == 37500) recognizedSubDirs.add(ifdTag); //MakerNote`. Recursing into MakerNote is flagged catastrophic. Live in-production hazard for RAW scanning.
-- `src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileInstanceService.java:235` `//TODO this is missing`.
-- `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/JPGMediaFileInstance.java:30` `//TODO this should be a new Version`.
-- `src/main/java/org/nyusziful/pictureorganizer/DAL/DBConnection.java:46` `//TODO need to implement as a background task`.
-- `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java:105` `//TODO for broken files this might be not ok` — equality wrong for corrupt files.
-- `src/main/java/org/nyusziful/pictureorganizer/Main/PictureOrganizer.java:52` `// TODO check running task - stop - wait for commit`.
-- `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteET.java:27` `//TODO handle it!` on ExifTool chunk batching.
-- `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteIMR.java:170` `//TODO thmbnail meta should be separated`.
-- `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/MainController.java:366, 396`.
-- `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediafileDAOImplLocal.java:11` `//TODO from global param`.
-- Fix approach: triage — TIFFHash MakerNote and `MediaFileVersion.equals` are correctness risks; rest is polish.
+**`DBConnection` is obsolete but still compiled and callable:**
+- Issue: `DBConnection` contains raw-JDBC SQL string concatenation (classic SQL-injection shape), hard-coded credentials, a dead `main(String[])`, and commented-out CRUD. JPA is used everywhere else; this class is a trap for new contributors.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/DBConnection.java:1-166` (especially lines 32, 93, 148, 153, 157)
+- Impact: Any code path that reaches `getConnection()` opens a MySQL socket to a stale LAN address with plain-text creds, bypassing all Hibernate safeguards and caching.
+- Fix approach: Delete the class; keep only the single legitimate consumer (if any) rewritten through `JPAConnection`/`MediaGeneralDAOImplHib` pattern.
 
-### Empty exception catch blocks (19 files)
-- Production hot-path offenders:
-  - `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java:548-549` — `readDigest` swallows all; corrupt JPEG yields silent `mediaHash == null`.
-  - `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:376-378` — same.
-  - `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MP4Hash.java:98-99` — same.
-  - `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java:156-158` — `getDigest` failures swallowed with commented-out `errorOut("Hash", e)`.
-  - `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteET.java:184-185, 197-198, 226-227, 238-239` — ExifTool reader threads silently discard `IOException`.
-- Impact: hashing failures produce a quietly-incorrect result that downstream identity lookups treat as real. Hash-based identity collision waiting to happen.
-- Fix approach: minimum `LOG.warn("context", e)`; decide per site: propagate / sentinel / log-and-continue.
+**`MediafileDAOImplLocal` is a stub:**
+- Issue: Entire class body (`save(MediaFile)`) is commented out; only the class shell remains.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediafileDAOImplLocal.java:9-32`
+- Impact: "Local offline save" feature does not exist despite the class suggesting it does.
+- Fix approach: Decide whether local CSV fallback is still a requirement; delete the file or implement it behind a feature flag.
 
-### 125 `System.out.println` / `e.printStackTrace` calls across 26 production files
-- Highest density: `src/main/java/org/nyusziful/pictureorganizer/Main/PresetUseCases.java` (49), `src/main/java/org/nyusziful/pictureorganizer/DAL/DBConnection.java` (4), `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/MainController.java` (6).
-- Impact: no structured logging, no filtering, noisy tests.
-- Fix approach: mechanical sweep to `LOG.debug(...)` / `LOG.warn(..., e)`.
+**Package typo `UI.Contoller` (should be `Controller`):**
+- Issue: Misspelled package directory propagates through every import, FXML `fx:controller=` reference, and commit; renaming now touches ~15 files plus 11 FXML files.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/`, every `src/main/resources/fxml/*.fxml`
+- Impact: Cosmetic but permanent friction; autocomplete and grep both stumble.
+- Fix approach: Do a single atomic IDE refactor; update FXML `fx:controller` attributes simultaneously.
 
-### Typo in package path: `UI/Contoller`
-- `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/` should be `Controller`. Carried through to the package name so renaming cascades into imports and FXML `fx:controller=` references.
-- Fix: IDE package refactor on a dedicated branch.
+**Commented-out code blocks treated as history:**
+- Issue: 20+ files carry large `/* ... */` blocks kept as documentation of previous implementations (e.g. `JPGMediaFileInstance.java:18-90`, `SummaryController.java:33-62`, `AnalyzingMediaFile.java:35-...`, `RenameService.java:190-...`).
+- Files: See Grep results in the analysis — affects the whole DAL/Service/UI layers.
+- Impact: Readers cannot distinguish dead code from living code; search results are polluted.
+- Fix approach: Delete the blocks; git history preserves them if ever needed.
 
-### `readMediaFileInstance` copy-paste bug
-- `src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileInstanceService.java:420` and `:423` call `MediaFileService.getInstance().getMediafileByImage(imageDTO.mediaHash, imageDTO.type, meta.shotnumber)` twice with identical arguments; the second overwrites the first. HANDOFF lines 283-288 call this out.
-- Fix: delete line 423, use the `fromDB` captured at 420. Out of scope per HANDOFF line 285.
-
-### Magic strings for `whatToSave` flags
-- `Set<String>` holding `"image"`, `"version"`, `"mediaFile"`, `"instance"` in `MediaFileInstanceService.readMediaFileInstance`. HANDOFF 283-284.
-- Fix: `EnumSet<DirtyFlag>`. Deferred.
-
-### `MediaFileVersion.equals` self-inconsistent for transient entities
-- `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java:105`: two transient objects (`id == -1`) with `null` filehash compare as not-equal; one transient + one persisted with matching `(filehash, size)` compare as equal. Out of sync with `hashCode`.
-- Fix: align `equals`/`hashCode`; decide stable identity for transients (e.g. UUID field).
-
-### `JPEGSegment.id` uses fragile 6-byte string prefix comparisons
-- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java:136, 179, 182, 185` compare `segment.getId().equals("Exif\0\0")`, `BACKUPID`, `BACKUP_EST_ID`, `"http:/"`. The `"http:/"` case is a 6-byte prefix of the full 29-byte XMP namespace identifier, truncated because `readAPP` reads exactly 6 header bytes at `JPGHash.java:277-278`. Any future APP1 beginning with those bytes is mis-identified.
-- Fix: classify APP1 by the full 29-byte namespace or use an `APP1Kind` enum computed once in `readAPP`.
-
-### `JPGHash.addBackupExif` non-atomic multi-move on Windows
-- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java:113-162` writes `file.new`, then `Files.move(file, file.bak)`, then `Files.move(file.new, file)`. Both moves are non-atomic across the crash window between them. Dying between them leaves original at `.bak`, new at `.new`, nothing at `file`.
-- Fix: single `Files.move(tmp, file, REPLACE_EXISTING, ATOMIC_MOVE)`; only then create the `.bak` sidecar (or skip since BACKUPID now lives in-file).
+**`@DiscriminatorValue("DEF")` on the abstract-like base entity:**
+- Issue: `MediaFileVersion` is a concrete JPA entity that acts as base for JPG/RAW/Video subclasses but uses the discriminator value `DEF` — rows with unrecognised `file_type` end up as plain `MediaFileVersion` silently.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java:12-17`
+- Impact: Loss of type-specific behaviour (exif backup, hash strategy) when data is malformed.
+- Fix approach: Remove the discriminator default, add `@DiscriminatorOptions(force=true)` or throw on load for unknown types.
 
 ## Known Bugs
 
-### `porg:XmpIntegrity` stale immediately after import
-- Symptoms: `src/test/java/org/nyusziful/Main/ImportIntegrationTest.java:99-100` — `JPGHash.verifyXmpIntegrity(file)` returns false after `importFile`.
-- Files: `src/main/java/org/nyusziful/Main/ImportService.java:127-134`.
-- Trigger: orchestrator writes `porg:ImageHash`, then `writeXmpIntegrity`, then `addXmpHistoryEvent` -> `XmpHistoryWriter.writeXmpToImageViaExifTool` rewrites the XMP packet *without* updating `porg:XmpIntegrity`.
-- Workaround: none interim — red is expected until HANDOFF Phase 3.
+**NPE in `PresetUseCases.readFileMeta` loop:**
+- Symptoms: `NullPointerException` inside the directory walker at line 299.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/Main/PresetUseCases.java:297-302`
+- Trigger: Running the "process folder" preset path that chunks ExifTool output.
+- Workaround: None — the branch is unreachable without a runtime crash.
 
-### `validateAgainstBackupExif` computes a comparison and throws it away
-- Symptoms: `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java:190` does `Arrays.equals(hash.exif, backup);` and discards the return value.
-- Files: `JPGHash.java:190-191`.
-- Impact: at best dead code. At worst the author meant to verify `hash.exif` vs `backup` and forgot to wire the result.
-- Workaround: none — call sites rely on line 191's `Arrays.equals(exif, backup)`. Audit the method's contract; delete 190 or fix semantics.
+**Foreign-key failure on media persist (logged in TODO):**
+- Symptoms: `Cannot add or update a child row: a foreign key constraint fails - Media persist` when processing `DEV H:\Photos\KékB\Andaluzia\a6500\DCIM\100MSDCF\D5C01928.ARW`.
+- Files: TODO line 20; surface is in `src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileInstanceService.java` (persist flow) and `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaFileInstanceDAOImplHib.java`.
+- Trigger: Specific ARW file path noted in TODO; probably caused by `Media` being persisted before its parent `MediaFileVersion` has an assigned id.
+- Workaround: Manual DB insert of the missing parent row.
 
-### `HashChecker` has no production wiring
-- `src/main/java/org/nyusziful/Main/HashChecker.java:10-16` has a single implementation: the lambda in `src/test/java/org/nyusziful/Main/FolderWatchImportTest.java:66`. No production site wires this.
-- Trigger: starting the watch service from the real UI.
-- Fix: wire through `PictureOrganizer`/`MainController`.
+**Broken datasets under "Szétszedni" (TODO file):**
+- Symptoms: Two photo tree paths (`T:\G\Pictures\Photos\V4\Gabus\2007-*`, `Photos\Új\4-6-21 Genfersee\go\DCIM\100GOPRO\GH010280.MP4`, `Snowdriftambri\D5C07651.ARW`) are called out as corrupt / need manual splitting.
+- Files: `TODO:2-9`
+- Trigger: Import of these specific directories.
+- Workaround: Skip them manually; no tooling to detect these automatically yet.
 
-### `importFile` silently succeeds when ExifTool fails
-- `src/main/java/org/nyusziful/Main/ImportService.java:132-142` catches `IOException | XMPException` and bare `RuntimeException` from `ExifService.addXmpHistoryEvent`, logs a warning, returns `true`. Import reports success though the `xmpMM:History` IMPORT entry was never written.
-- Trigger: ExifTool not on PATH, wrong ExifTool, transient spawn failure.
-- Fix: HANDOFF Phase 3 drops the ExifTool shell-out entirely.
+**`MediaFileVersion.equals` may collide for broken files:**
+- Symptoms: `equals` returns true for two versions if either id is `-1` and `filehash + size` match, "TODO for broken files this might be not ok".
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java:102-106`
+- Trigger: Two unsaved versions of a broken (empty-hash) file of the same length.
+- Workaround: Save to DB before comparing.
 
-### `exifTool` reader threads race with `waitFor()`
-- `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteET.java:167-206` spawns two unbound reader threads for stdout/stderr, then calls `p.waitFor()` without joining them. Short messages may be missed; under concurrent callers, the returned `lines` list can be incomplete.
-- Impact: flaky `readFileMeta` parsing; silently wrong `Meta` records.
-- Fix: `ProcessBuilder.redirectErrorStream(true)` + single blocking reader, or explicit `thread.join()` after `waitFor`.
+**SessionFactory build failure swallowed:**
+- Symptoms: If Hibernate bootstrap fails in `HibConnection`, only `System.out.println(e.getMessage())` runs and the singleton ends up with `sessionFactory == null`; subsequent `getCurrentSession()` NPE.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/HibConnection.java:25-37`
+- Trigger: Mis-configured `persistence.xml`, missing DB, wrong driver.
+- Workaround: Run through JPA path (`JPAConnection`) instead; still the stale `HibConnection` singleton is left in broken state for the process lifetime.
+
+**`JPAConnection.getEntityManager` may NPE during transaction begin:**
+- Symptoms: If `entityManager.getTransaction()` returns `null` the code still calls `.isActive()` on the next line (short-circuit reversed), triggering NPE only if the previous call returned null — defensive code that does not actually defend.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/JPAConnection.java:49-56`
+- Trigger: Closed EM interacting with JTA.
+- Workaround: None documented.
+
+**XML-entity typo in JDBC URL:**
+- Symptoms: `&amp&characterEncoding=UTF-8` (missing `;` and not a real entity) is passed to the MySQL driver; the driver parses it permissively but the `characterEncoding` parameter is effectively never applied.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/JPAConnection.java:30`
+- Trigger: Every connection in `PROD` mode — PROD mode uses the empty-prefix schema `pictureorganizer` with the malformed URL.
+- Workaround: Use DEV mode (set in `PictureOrganizer.start`).
 
 ## Security Considerations
 
-### Path traversal / symlink following during folder walks
-- `src/main/java/org/nyusziful/Main/FolderWatchService.java:112-114` resolves `watchDir.resolve(context())` from a raw `ENTRY_CREATE` path, then reads the file. A symlink planted inside `watchDir` redirects `MediaFileHash.getHash` to arbitrary filesystem locations. `isJpeg` (`FolderWatchService.java:155-159`) only checks `isFile()` and extension.
-- Mitigation: none.
-- Recommendation: canonicalise the resolved path and assert `watchDir.toRealPath()` is a prefix. Reject symlinks unless explicitly allow-listed.
+**Plaintext DB credentials committed to repo:**
+- Risk: User `picture` / password `picture` for MySQL baked into VCS; additional variant `nappali`/`nappali` sitting in commented-out block for `192.168.178.10`.
+- Files: `src/main/resources/META-INF/persistence.xml:27-33`, `src/main/resources/old.hibernate.cfg.xml:11-14`, `src/main/java/org/nyusziful/pictureorganizer/DAL/DBConnection.java:32`
+- Current mitigation: None — `.gitignore` does not exclude these files.
+- Recommendations: Move credentials to a `local.properties` (git-ignored) or environment variables, read via `System.getProperty`; delete `old.hibernate.cfg.xml` entirely; remove hard-coded credentials from `DBConnection`.
 
-### XXE / external entity risk in XMP parsing
-- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/XmpAppSegment.java:103-108` (`XMPMetaFactory.parseFromString`) and `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/XmpHistoryWriter.java:104-130` (`XMPMetaFactory.parse(InputStream)`) rely on Adobe XMPCore's default Xerces configuration. A malicious sidecar / embedded XMP with `<!DOCTYPE ...>` and external entity references could trigger local file reads or billion-laughs DoS.
-- Mitigation: none explicit.
-- Recommendation: audit XMPCore's effective Xerces settings; document the threat model (XMP produced by cameras/trusted editors, not attackers).
+**SQL injection vectors in `DBConnection` and `ImageDAOImplHib.merge`:**
+- Risk: String-concatenated SQL including user-derived filenames and paths (no parameterisation).
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/DBConnection.java:93, 148, 153, 157`, `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/ImageDAOImplHib.java:97-99`
+- Current mitigation: Values are internal ints/hashes in the `ImageDAOImplHib.merge` call, but `DBConnection.getFileID`/`saveFile` take `filename` and `path` from disk which can contain quotes.
+- Recommendations: Replace with `createNativeQuery(...).setParameter(...)` or prepared statements; delete the dead legacy class.
 
-### `BACKUPID` replacement overwrites without length check
-- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java:137-141` writes `BACKUPID.getBytes()` (6 bytes) into offset 4..9 of an EXIF segment's buffer. A crafted JPEG with an EXIF segment < 10 bytes overflows `bytes`; AIOOBE is not caught by the outer `catch (IOException)` at line 157.
-- Recommendation: assert `bytes.length >= 4 + BACKUPID.length()`; broaden catch to `IOException | RuntimeException`.
+**Hard-coded absolute filesystem paths in code:**
+- Risk: `e:/Pictures.accdb`, `e:\\temp2.jpg`, `E:\\Work\\Testfiles\\...`, `T:\\G\\Pictures\\...` in production source and TODO notes couple the application to one author's workstation.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/DBConnection.java:19`, `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/JPGMediaFileInstance.java:58` (commented), `src/test/java/org/nyusziful/pictureorganizer/DAL/ExifBlobTest.java:14`, `src/test/java/org/nyusziful/pictureorganizer/Service/Backend/MediaTest.java`, `TODO:2-4`
+- Current mitigation: None.
+- Recommendations: Move to `CommonProperties`; parameterise tests with temp directories.
 
-### Hash collision handling — MD5 assumed unique
-- MD5 everywhere: `MediaFileHash.compute:126`, `JPGHash.readDigest:484`, `JPGHash.writeXmpIntegrity:630`, `MP4Hash.readDigest:42`, `TIFFHash.readDigest:357`. `Image.odid` UNIQUE column; `DivergentImportException` envisioned (HANDOFF 155).
-- Accepted non-goal per `.claude/HASH_DESIGN_MEMO.md:68-69` ("MD5 is corruption-evidence only").
-- Recommendation: document explicitly. If threat model widens, add parallel `MediaFileVersion.sha256hash` column.
+**Raw SQL dump files at repo root:**
+- Risk: `albums.sql`, `check_migration.sql`, `createDB.sql`, `creating_media_files.sql`, `duplicates.sql`, `migration_of_media_file.sql`, `non-hashed_duplicates.sql`, `original_names.sql`, `query.sql` sit at the project root — unclear which are schema-of-record vs ad-hoc throwaways. `original_names.sql` (26 KB) likely contains real user data (filenames from the author's private photo library).
+- Files: repo root `*.sql`; compare with `src/main/resources/SQL/` which has the live schema pieces `schema.sql`, `Drive20231217.sql`, `EmplyTables20231217.sql`, `VersionCleanUpHelper.sql`, `duplicateSchema.sql`.
+- Current mitigation: None — files are committed.
+- Recommendations: Move dev-helper SQL to `docs/sql/` or outside the repo; scrub `original_names.sql` for PII before it stays in git history.
 
-### Shell string concatenation in `DriveService`
-- `src/main/java/org/nyusziful/pictureorganizer/Service/DriveService.java:30`: `Runtime.getRuntime().exec("cmd /c vol "+ letter + ":")`. `letter` must be validated upstream.
-- Recommendation: assert `letter` matches `[A-Z]`; prefer the array form of `exec`.
+**Binary blob `DSC08806.jpg.bak` (3.4 MB) committed at root:**
+- Risk: Personal photo in the repo; likely bloats clones and could contain private EXIF metadata.
+- Files: `DSC08806.jpg.bak`
+- Current mitigation: None.
+- Recommendations: Remove and add to `.gitignore`; purge from history if it is actually private.
 
 ## Performance Bottlenecks
 
-### Full-file MD5 on every cache miss
-- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java:122-161` streams the entire file through MD5 on miss. Numbers from `src/test/java/org/nyusziful/pictureorganizer/Service/Hash/HashSpeedComparisonTest.java` (DSC08806.jpg 3.4 MB, warm cache, per HASH_DESIGN_MEMO:118-127):
-  - plain MD5 (streaming full file): 8.47 ms/op (30×)
-  - trailer read last 32 B: 0.28 ms/op (1×)
-  - structure parse + masked-region MD5: 66.15 ms/op (236×)
-- Cold-disk cited as 10-100× worse. 300k files × 8 ms = 40 min warm; hours cold.
-- Improvement path: trailing `[MAGIC][fullHash]` sidecar per HASH_DESIGN_MEMO:52-69 (JPG first, MP4 later, TIFF/RAW/HEIC never). Deferred per HANDOFF:35. Interim: the `CacheKey(canonicalPath, mtime, size)` cache at `MediaFileHash.java:77` absorbs same-process repeat reads.
+**`EAGER` fetch on `MediaFileVersion` relations:**
+- Problem: Three `FetchType.EAGER` associations on `MediaFileVersion` (`parent`, `mediaFile`, `media` via `@OneToMany`). Loading one version triggers a cascade of queries for every sibling version via the collection.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java:29-56`
+- Cause: Default eager mapping; combined with the tree-walking `loadDirectoryVersions` that calls `getById` per node, this is an N+1 generator.
+- Improvement path: Switch to `LAZY` and explicit `JOIN FETCH` in the version-tree query; consider DTO projection for `VersionDTO` building.
 
-### Full-file heap buffer loaded when file < 2 GB
-- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java:133-138` allocates `new byte[in.available()]` when `file.length() < Integer.MAX_VALUE - 5`. For a 2 GB video, ~2 GB of heap. Javadoc at lines 92-99 calls this out.
-- Improvement: make `readDigest` contracts streaming (`RandomAccessFile` / `BufferedInputStream` with `mark/reset`).
+**`MediaGeneralDAOImplHib.loadDirectoryVersions` is O(n²) over folders and versions:**
+- Problem: Three nested passes over `versionToParent.keySet()` and `folders[] × folders[]` pairwise compares (`loadDirectoryVersionStatus`).
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaGeneralDAOImplHib.java:72-116`, `119-232`
+- Cause: Algorithm builds collision graph by pairwise set comparisons.
+- Improvement path: Build an inverted index from folder set -> versions once; sort versions by folder-set signature.
 
-### TIFF pixel hashing uses `Math.pow(256, i)` per byte
-- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:113-120, 125-133` computes `(long)(c * Math.pow(256, i))` in an inner loop.
-- Improvement: `(c & 0xFFL) << (8 * i)` or just use `BasicFileReader.readEndianValue`.
+**Per-entity transaction commit / close on every DAO call:**
+- Problem: `CRUDDAOImpHib` commits and closes the EntityManager for every single `getById`, `persist`, `merge`, `delete` unless the caller passes `batch=true`. Hibernate caches are invalidated constantly.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/CRUDDAOImpHib.java:30-52, 61-81, 120-138, 146-167, 190-209`
+- Cause: Implementation predates any unit-of-work abstraction.
+- Improvement path: Move transaction boundary up to the service/controller; reuse a single `EntityManager` per UI action; the `batch=true` escape-hatch pattern is already there but the default is wrong.
 
-### Caller-side JPEG double scan
-- `JPGHash.writeImageHash` (`JPGHash.java:586-600`) and `writeXmpIntegrity` (`JPGHash.java:620-646`) each call `JPGHash.scan(file)` — a full JPEG walk — back-to-back. `hasImageHash -> readImageHash -> readPorgString -> scan` also re-scans. A single `importFile` call scans the file >= 5 times.
-- Improvement: HANDOFF Phase 2's `XmpStore` performs load -> mutate -> re-hash -> rewrite in one pass. Adopt it.
+**`c3p0.unreturnedConnectionTimeout=2` (seconds):**
+- Problem: Any operation longer than 2 s loses its connection with a stack-trace dump (`debugUnreturnedConnectionStackTraces=true`).
+- Files: `src/main/resources/c3p0.properties:3`
+- Cause: Kept from debug session.
+- Improvement path: Bump to 60 s or remove; disable stack-trace dumping in production.
+
+**Hibernate SQL logging left at DEBUG/TRACE:**
+- Problem: `org.hibernate.SQL` at `debug`, `org.hibernate.orm.jdbc.bind` and `org.hibernate.stat` at `trace`, `com.mchange` at `DEBUG`. Every parameter bind is written to stdout and to the `logs/logAllfile.log` rolling file.
+- Files: `src/main/resources/log4j2.xml:22-40` (matches the WHATSNOW capture of prod-like trace logs)
+- Cause: Recent debug session left on.
+- Improvement path: Switch root loggers back to `INFO`/`WARN` after the Hibernate v6 upgrade stabilises.
 
 ## Fragile Areas
 
-### Concurrency in `FolderWatchService`
-- Files: `src/main/java/org/nyusziful/Main/FolderWatchService.java`.
-- Why fragile:
-  - `pause()`/`resume()` use `volatile` only (`FolderWatchService.java:49-51`) with a check-then-act at lines 111-119: an event dispatched between `pause()` setting the flag and the worker reading it can still be delivered. `FolderWatchImportTest:167-168` assumes `events.isEmpty()` after pause — a race window exists.
-  - `handleNewFile` hard-codes `Thread.sleep(200)` at line 126 to let the OS finish writing. Slow disks / large files / network shares will trip it.
-  - `WatchKey.reset()` failure at line 120 exits the loop without notifying the listener.
-  - `stop()` closes the watch service and interrupts the thread but does not `join()`.
-- Test coverage: only happy-path; no pause-race / slow-writer / parallel-copy / network-share / `reset()`-fail tests.
+**Version tree code paths in `SummaryController` and `MediaGeneralDAOImplHib`:**
+- Files: `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java:119-233`, `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaGeneralDAOImplHib.java:72-243`, `src/main/java/org/nyusziful/pictureorganizer/DTO/VersionDTO.java`
+- Why fragile: Algorithm relies on `NULL parent_id` meaning "original" (intentional), folder-set intersection via `HashSet.retainAll` on `Folder` equality, and a two-pass parent-reconciliation where the second pass doesn't break on first match. The feature was built incrementally across three commits (`93caa14` → `be4cf0d` → `b6bc686`) with long gaps between them, and the still-open pieces are enumerated under *Tech Debt → Version tree* above.
+- Safe modification: Do not touch without first adding a golden-data integration test against a known DB snapshot.
+- Test coverage: Zero — no tests touch these classes.
 
-### Windows file locks across `Files.move` on JPG rewrites
-- Files: `JPGHash.java:113-162`, `XmpAppSegment.java:150-205`, `XmpHistoryWriter.java:181-212`.
-- Why fragile: on Windows a running watch worker or Explorer preview pane holds a read handle; `Files.move(..., REPLACE_EXISTING)` fails with `AccessDeniedException`. No retry loop.
-- Mitigation: pause the watcher before rewrites (`FolderWatchImportTest:124-125` does this); wrap moves in bounded retry for the Explorer case.
+**`JPAConnection` singleton + `DBMode` static switch:**
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/JPAConnection.java:14-32`
+- Why fragile: `setMode` only affects the URL via string concatenation at constructor time; once the singleton is built, switching mode has no effect. `PictureOrganizer.start` sets `DEV`, tests set `TEST`, but the constructor runs lazily — ordering bugs are easy to introduce.
+- Safe modification: Always set mode before any `JPAConnection.getInstance()` call; or refactor to take mode as constructor argument.
+- Test coverage: None.
 
-### Hand-rolled singletons + test mode toggling
-- `JPAConnection.shutdown()`/`resetInstance()`/`setMode(...)` dance in `@Before`/`@After` (`FolderWatchImportTest:57-63, 75-80`; `ImportIntegrationTest:57-71`).
-- Why fragile: any test that forgets the `@After` restore leaks TEST mode into siblings; non-deterministic failures.
-- Fix: JUnit rule or Spring/Guice scope.
+**Exif write path `ExifReadWriteIMR` / `ExifReadWriteET`:**
+- Files: `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteIMR.java`, `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteET.java`
+- Why fragile: Mixes native `metadata-extractor` parsing with `exiftool` external process calls; chunk size 100 with "single files have a different output format" caveat (line 28 of `ET`). TODO comments littered throughout (`ExifReadWriteIMR.java:170` "thumbnail meta should be separated").
+- Safe modification: Add an integration test per format (JPG, ARW, DNG, MP4, MTS) before any refactor.
+- Test coverage: `ExifReadTest`, `ExifReadWriteTest`, `ExifWriteTest` all contain `@Ignore` or `fail("The test case is a prototype.")`.
 
-### Two-phase XMP writing: Java -> temp.xmp -> ExifTool
-- `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/XmpHistoryWriter.java:196-212`. Java side builds packet with Adobe XMPCore; ExifTool rewrites APP1. Two tools, two APP1 layouts, two "canonical compact form" definitions. ExifTool may normalise whitespace / field ordering differently than Adobe, desynchronising `porg:XmpIntegrity`.
-- Fix: HANDOFF Phase 3 — pure Java via `XmpStore.update`.
-- Canary: `ImportIntegrationTest` is currently red exactly here.
+**`TIFFHash` with "kills it" TODO on MakerNote:**
+- Files: `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:225-237`
+- Why fragile: Hash computation recurses into a fixed whitelist of SubIFD tag ids; the MakerNote branch is marked as crashing; a `System.out.println("!!!!!!!!!!")` debug print remains on line 237.
+- Safe modification: Feed known-hash golden files through `JPGHashTest`/`HashTest` on every change; remove the debug `println`.
+- Test coverage: Partial (`src/test/java/org/nyusziful/pictureorganizer/Service/Hash/`).
+
+**`PresetUseCases` as a 898-line orchestrator:**
+- Files: `src/main/java/org/nyusziful/pictureorganizer/Main/PresetUseCases.java`
+- Why fragile: Mix of Swing (`JProgressBar`, `JOptionPane`) and JavaFX UI, direct `System.out.println` progress reporting, contains the NPE branch at line 297.
+- Safe modification: Extract each `public static void ...` method into its own use-case class first; add smoke tests.
+- Test coverage: None.
+
+**`HibConnection` leftover next to `JPAConnection`:**
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/HibConnection.java`, imported by `src/main/java/org/nyusziful/pictureorganizer/Main/PictureOrganizer.java:10`
+- Why fragile: Two independent session lifecycles; only `JPAConnection` is really used, but `HibConnection` import is still present and its singleton may be constructed accidentally.
+- Safe modification: Delete `HibConnection` together with the stale import.
+- Test coverage: None.
 
 ## Scaling Limits
 
-### `CacheKey` map unbounded
-- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java:77` — grows per-process. 300k files × ~200 B per DTO ~= 60 MB; fine for one-shot tools, creeps for a long-lived daemon.
-- Scaling: access-ordered `LinkedHashMap` with `removeEldestEntry` + `ReentrantLock`. HANDOFF:188-190 notes this.
+**Single global `EntityManager` per singleton:**
+- Current capacity: Works for one JavaFX user driving one action at a time.
+- Limit: No multi-threaded access; the codebase already has `ProgressLeakingTask` running in the JavaFX Application Thread, so any background indexing will race.
+- Scaling path: EM-per-task pattern; move to `EntityManagerFactory.createEntityManager()` in each task, commit and close inside the task.
 
-### XMP APP1 packet 65 KB hard ceiling
-- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/XmpAppSegment.java:44` — `MAX_PACKET_SIZE = 65504`. `buildApp1Segment` throws `IllegalArgumentException` past this (line 127-130). Each history entry ~= 300-500 bytes -> ~130-200 entries max before hard failure.
-- Scaling: ExtendedXMP (chained APP1 segments) or prune/offload oldest to sidecar. Deferred.
+**In-memory directory scan:**
+- Current capacity: `Files.find(path, Integer.MAX_VALUE, ...)` (`MediaFileInstanceService.reOrganizeFilesInSubFolders`) loads all paths into `HashSet<Path>`.
+- Limit: Tested only against local photo drives; large NAS trees will blow the heap.
+- Scaling path: Stream-process with `forEach`; commit per N files.
 
-### ExifTool process spawn per write
-- `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteET.java:167-206` spawns one `exiftool.exe` per call. 80-200 ms startup cost per invocation. 1000 files × 5 calls = 10 min of process startup alone.
-- Scaling: ExifTool `-stay_open` mode, or per HANDOFF Phase 3 drop it for XMP writes entirely.
+**`original_names.sql` 26 KB seed:**
+- Current capacity: Starter data for the author's own collection.
+- Limit: Anyone else adopting the tool imports someone else's filenames.
+- Scaling path: Ship empty schema-only SQL; move example data under `examples/`.
 
 ## Dependencies at Risk
 
-### `com.adobe.internal.xmp`
-- `internal` package — Adobe makes no stability guarantee. Transitive through `com.drewnoakes:metadata-extractor` or direct `com.adobe.xmp:xmpcore`.
-- Impact: upgrading either breaks `XmpAppSegment.parseOrCreate`, `XmpHistoryWriter.appendHistoryEntry`, all `setProperty`/`appendArrayItem` calls.
-- Plan: pin version explicitly in `pom.xml`; wrap XMP access behind `XmpStore` (HANDOFF Phase 2).
+**`mysql-connector-java 8.0.29` (groupId `mysql`):**
+- Risk: `mysql:mysql-connector-java` was deprecated in favour of `com.mysql:mysql-connector-j` starting with 8.0.31.
+- Impact: Security/CVE updates stop; new Maven Central uploads go to the new coordinate.
+- Migration plan: Change `<groupId>` to `com.mysql`, `<artifactId>` to `mysql-connector-j`, bump to 8.4.x.
 
-### External ExifTool binary on PATH
-- Runtime-discovered, unpinned. `ExifReadWriteET.readFileMeta` `switch (line.substring(0, 4))` (`ExifReadWriteET.java:90-114`) depends on ExifTool's label-padding width. A new ExifTool version may silently break `Meta` parsing.
-- Plan: pin version in deploy docs; drop ExifTool from write path per HANDOFF Phase 3; for reads, switch to `-json`/`-struct` instead of parsing human-readable output.
+**`javafx 23-ea+22` (early-access build):**
+- Risk: EA (early-access) artefact pinned in `pom.xml`; not a stable release.
+- Impact: Artefact can be purged from Maven Central; builds become irreproducible.
+- Migration plan: Pin to a stable LTS `javafx 21` matching `maven.compiler.target=21`; the README already references `javafx-sdk-21`.
+
+**`junit 4.13.2`:**
+- Risk: JUnit 4 is legacy; new Hibernate/JPA tooling assumes JUnit 5.
+- Impact: `@Ignore`/`@Test` annotations, `Assert.assertEquals` API; migration to modern `@ParameterizedTest` etc. is blocked.
+- Migration plan: Introduce `junit-jupiter` side-by-side via `junit-vintage-engine`, then migrate tests file-by-file.
+
+**`com.garmin.fit 2.0.20.16` as `system` scope with `systemPath`:**
+- Risk: Bundled `src/main/resources/fit.jar` with `<scope>system</scope>` is a Maven anti-pattern deprecated in 3.x, unsupported in 4.x.
+- Impact: Builds break on Maven 4; jar is invisible to transitive resolution.
+- Migration plan: Install to a local repo, or use the official Garmin SDK Maven artefact if one appears.
+
+**`slf4j-api 2.0.5` + `log4j 2.20.0`:**
+- Risk: Log4j 2.20.0 predates several 2024 CVEs and feature additions (2.23+).
+- Impact: Security patches missed.
+- Migration plan: Bump to `log4j 2.24.x` with `log4j-slf4j2-impl`.
+
+**Hibernate `6.4.4.Final`:**
+- Risk: 6.4 is no longer the current line (6.6+/7.x exist); combined with the MySQL driver deprecation, the stack is a step behind.
+- Impact: Bug fixes and performance improvements missed; the eager-fetch issues above are partly addressable with 6.5+.
+- Migration plan: Bump `hibernate.version` to 6.6.x; run the existing integration tests.
 
 ## Missing Critical Features
 
-### Sidecar-based XMP for RAW / TIFF
-- HANDOFF Phase 5 + HASH_DESIGN_MEMO:83-97 design `SidecarXmpStore` keeping RAW byte-identical with `.xmp` sidecars. Not yet built; `ImportService` refuses non-JPG.
-- Blocks: all RAW (ARW, DNG, NEF, TIFF) ingest.
+**Local offline save / upload queue:**
+- Problem: `DBConnection.uploadLocalChanges` is an empty stub (`//TODO need to implement as a background task`). The application silently requires a reachable MySQL.
+- Blocks: Offline operation; any multi-drive workflow where the user is not on LAN.
 
-### `DivergentImportException` state-machine path
-- HANDOFF:155 — "on-disk hash contradicts DB row for same path". Not implemented; `importFile` silently double-persists or throws `UNIQUE`.
-- Blocks: re-import after Lightroom re-export.
+**New-version creation on exif backup:**
+- Problem: `JPGMediaFileInstance.addExifbackup` is fully commented out with note `//TODO this should be a new Version`.
+- Blocks: Version tracking when the app itself rewrites EXIF; the feature the version tree was built for is half-wired.
 
-### `porg:previousImageHash` chain never verified
-- `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/XmpHistoryWriter.java:164-167` writes `previousImageHash` but nothing reads it back.
-- Blocks: any "walk this image's version chain" feature.
+**Re-organise existing files in subfolders:**
+- Problem: `MediaFileInstanceService.reOrganizeFilesInSubFolders` body is commented out (line 236 onwards) with `//TODO this is missing`.
+- Blocks: Bulk clean-up of existing library after initial import.
 
-### No "verify originality" batch job
-- HASH_DESIGN_MEMO:302-309 — chain-of-custody for RAW needs a scheduled sweep comparing stored vs recomputed `porg:ImageHash`/`porg:FullHash`. `VerifyHash.java` exists but is out-of-scope for what it is.
-- Blocks: bitrot / silent corruption detection.
+**JPG backup-exif "use it" path:**
+- Problem: `JPGHash.addBackupExif(File, boolean)` carries `//TODO use it` — it exists but nothing calls it.
+- Blocks: Backup-exif provenance chain.
 
-### Camera make/model/dateTaken never populated
-- `src/main/java/org/nyusziful/Main/ImportService.java:51-57` hardcodes `cameraMake = null; cameraModel = null;` despite `ExifService.readMeta(file, ZoneId)` being one call away. HANDOFF:57-59 confirms.
-- Blocks: browse-by-camera, analytics.
+**Parent-setting for Versions — UI action working at folder level; file-level menu still stubbed:**
+- Problem: The folder-level "Set as Parent" context menu on `FolderSummaryDTO` in `SummaryController.SummaryTreeCell` is fully working as of commit `5c29453` — the `isAncestor` cycle guard no longer hangs, and parent-side ambiguity now surfaces a `JOptionPane` message instead of silently aborting. The `FileSummaryDTO`-level variant of the menu (per-file "Set as original" / "Set as invalid" / "Set parent") is still stubbed with no `setOnAction` handlers; clicking any of them just shows a debug `JOptionPane.showMessageDialog("Works on ...")`.
+- Blocks: Per-file parent/original/invalid curation from the Summary tree; bulk folder-level curation now works.
+
+**Hash thumbnail separation:**
+- Problem: `ExifReadWriteIMR` line 170: `//TODO thumbnail meta should be separated` — thumbnails inflate hashes.
+- Blocks: Accurate dedup between full-res and thumbnail-only files.
 
 ## Test Coverage Gaps
 
-### `FolderWatchService` concurrency
-- Not tested: pause-race, slow-writer, parallel-copy, network-share delayed visibility, `WatchKey.reset()` failure, `stop()` during in-flight `handleNewFile`.
-- Files: `src/test/java/org/nyusziful/Main/FolderWatchImportTest.java`.
-- Risk: lost events = lost imports.
+**Zero coverage of DAL persistence logic:**
+- What's not tested: `CRUDDAOImpHib`, `MediaFileDAOImplHib`, `MediaGeneralDAOImplHib`, `MediaFileVersionDAOImplHib`, `ImageDAOImplHib.merge`, `FolderDAOImplHib`, `DriveDAOImplHib`, `MediaDirectoryDAOImplHib`.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/*.java`
+- Risk: Every tech-debt/bug listed above in the version-tree area is only verifiable at runtime against a live MySQL.
 - Priority: High.
 
-### `JPGHash.addBackupExif` failure modes
-- Not tested: AIOOBE on EXIF < 10 bytes, interrupted move, re-run on already-backed-up (early `return true` via `isBackup()`), cross-volume `Files.move`.
-- Files: `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java:113-162`.
+**Exif tests are prototypes:**
+- What's not tested: `ExifReadTest.getTest`, `ExifReadWriteTest.copyXmpTest`/`copyExifTest` all end with `fail("The test case is a prototype.")` or `@Ignore`. `ExifBlobTest` is commented out.
+- Files: `src/test/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadTest.java:101,117`, `ExifReadWriteTest.java:110,120,126,134,140,149`, `ExifWriteTest.java:29`, `src/test/java/org/nyusziful/pictureorganizer/DAL/ExifBlobTest.java:10-23`
+- Risk: Exif read/write is the core of every import workflow.
 - Priority: High.
 
-### `XmpAppSegment.rewriteWithXmpSegment` edge cases
-- Not tested: multiple APP1 segments (EXIF + BACKUPID + XMP), atomic-move failure during tmp-file finalise.
-- Files: `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/XmpAppSegment.java:150-205`.
+**Summary / Version tree has no tests:**
+- What's not tested: `SummaryController`, `VersionDTO`, `MediaGeneralDAOImplHib.loadDirectoryVersions` / `loadDirectoryVersionStatus`, `MediaFileVersionDAOImplHib.setParent` / `setAsOriginal` / `setAsInvalid`, `MediaFileVersion.isAncestor`.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java`, `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaGeneralDAOImplHib.java`, `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaFileVersionDAOImplHib.java`, `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java`
+- Risk: This is the feature area with the most in-flight unfinished work (see *Tech Debt → Version tree*, including the `isAncestor` infinite loop). With no regression coverage, every fix risks silently regressing another path.
+- Priority: High.
+
+**No JavaFX UI tests:**
+- What's not tested: All 11 FXML screens, every controller in `UI/Contoller/` and `UI/Contoller/Rename/`.
+- Files: `src/main/java/org/nyusziful/pictureorganizer/UI/**`, `src/main/resources/fxml/*.fxml`
+- Risk: Regressions surface only on manual click-through.
+- Priority: Medium (add TestFX harness).
+
+**Hash tests do not cover the TIFF MakerNote edge case:**
+- What's not tested: The `//TODO kills it` branch at `TIFFHash.java:225-226` for tag 37500 (MakerNote).
+- Files: `src/test/java/org/nyusziful/pictureorganizer/Service/Hash/HashTest.java`, `JPGHashTest.java`
+- Risk: Hash divergence between runs when a RAW file carries a large MakerNote.
 - Priority: Medium.
 
-### ExifTool error paths
-- Not tested: non-zero exit, wrong version, stalled process (no `waitFor` timeout), label-switch misparse.
-- Priority: Medium until HANDOFF Phase 3 lands.
+**Absolute-path test fixtures:**
+- What's not tested (reliably): `ExifBlobTest`, `MediaTest`, `HashTest`, `ExifReadTest` hard-code `E:\\Work\\Testfiles\\...` paths.
+- Files: `src/test/java/org/nyusziful/pictureorganizer/**`
+- Risk: Tests pass only on the author's machine; CI cannot run.
+- Priority: High — blocks any CI enablement.
 
-### `ImportService` idempotency
-- Not tested: re-running `importFile` on already-imported; partial completion + restart. `ImportIntegrationTest` covers only fresh-file happy path.
-- Priority: High — Phase 4 is introducing this state-machine behaviour.
+**No error-path coverage:**
+- What's not tested: 37 `printStackTrace()` call sites, 17 `catch (RuntimeException e)` blocks in DAO layer, `SessionFactory` build failure in `HibConnection`.
+- Files: see Grep counts in analysis.
+- Risk: Silent failure modes.
+- Priority: Medium.
 
-### TIFF/RAW hashing
-- Not tested: `MakerNote` tagId 37500 recursion (`TIFFHash.java:224` `//TODO kills it`). Any RAW with populated MakerNote IFD silently produces wrong `mediaHash`.
-- Priority: High once RAW support (Phase 5) lands.
+---
 
-### `MediaFileVersion.equals` for transient entities
-- Not tested: two transient `id == -1` with identical `(filehash, size)`; one transient + one persisted.
-- Priority: Low — latent until a call site exercises it.
-
-*Concerns analysis: 2026-04-19*
+*Concerns audit: 2026-04-19*

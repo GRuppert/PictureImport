@@ -4,197 +4,207 @@
 
 ## Pattern Overview
 
-**Overall:** Layered service architecture with a dedicated ingest pipeline. The project has two coexisting surfaces under a single Maven module:
-
-1. **PictureImport ingest pipeline** (`org.nyusziful.Main`) — event-driven watcher → classifier → orchestrator → side-effects. Headless, daemon-thread based.
-2. **PictureOrganizer JavaFX application** (`org.nyusziful.pictureorganizer.*`) — older GUI for browsing/renaming/comparing media with a layered DAL → Service → UI stack.
-
-Both surfaces share the same Hash, ExifUtils, and DAL layers, with `ImportService` acting as the connective tissue.
+**Overall:** Layered MVC desktop application (JavaFX FXML-based view + singleton Services + JPA/Hibernate DAOs)
 
 **Key Characteristics:**
-- **Format-polymorphic hashing:** a single `MediaFileHash` dispatcher delegates to format-specific hashers (`JPGHash`, `TIFFHash`, `MP4Hash`) via an enum `MediaFileHash.Type`; each hasher extracts the media-data bytes only, so metadata edits do not change the hash.
-- **Singleton persistence context:** `JPAConnection` is a mode-switched singleton (`TEST`/`DEV`/`PROD`) selecting between `h2-picture` and `mysql-picture` persistence units at runtime.
-- **Callback-style eventing:** `FolderWatchService` uses a `FileEventListener` interface rather than a reactive framework; status is reported as an `EnumSet<FileStatus>`.
-- **Interface-seam for testability:** `HashChecker` is a single-method interface so tests can swap the Hibernate DAO for a lambda (see `FolderWatchImportTest.setUp`).
-- **Idempotent, best-effort side-effects:** `ImportService.importFile` commits to DB, then writes in-file side-effects; the XMP-history/ExifTool step logs on failure rather than aborting the import.
-- **Static-method service facades:** `ExifService` and `JPGHash` expose mostly static methods (facade over `ExifReadWriteIMR`/`ExifReadWriteET` and internal JPEG parsing), not injected instances.
+- Classic three-tier split: **UI (JavaFX/FXML)** → **Service (domain logic, singletons)** → **DAL (JPA/Hibernate DAOs + Entities)** with **DTO** objects crossing layer boundaries.
+- JPA/Hibernate persistence with `SINGLE_TABLE` inheritance for media type families (generic, JPG, RAW, Video).
+- Singleton service locator pattern: every service and the `JPAConnection` are accessed via static `getInstance()`.
+- Background work runs through JavaFX `Task` subclasses (`ProgressLeakingTask`, `RenamingTask`) with `Platform.runLater` for UI mutations.
+- Entry point bootstraps Hibernate via `persistence.xml`; UI wiring is loaded from `/fxml/*.fxml`.
 
 ## Layers
 
-**Ingest entry (`org.nyusziful.Main`):**
-- Purpose: Watch a directory and import newly-seen media files.
-- Location: `src/main/java/org/nyusziful/Main/`
-- Contains: `FolderWatchService`, `HashChecker` interface, `ImportService`.
-- Depends on: Hash layer, ExifUtils layer, DAL (`JPAConnection`, entities), DTO.
-- Used by: Integration tests under `src/test/java/org/nyusziful/Main/`. No production `public static void main` uses it yet — it is invoked from tests and intended to be wired into a future CLI/daemon.
-
-**GUI entry (`org.nyusziful.pictureorganizer.Main`):**
-- Purpose: JavaFX launcher for the older organizer UI.
-- Location: `src/main/java/org/nyusziful/pictureorganizer/Main/`
-- Contains: `PictureOrganizer` (JavaFX `Application` subclass, declared as `mainClass` in `pom.xml` line 18), `CommonProperties` (singleton user-prefs), `PresetUseCases`.
-- Depends on: FXML resources under `src/main/resources/fxml/`, UI controllers, services.
-
-**Service layer (`org.nyusziful.pictureorganizer.Service`):**
-- Purpose: Business logic independent of UI and persistence wiring.
-- Location: `src/main/java/org/nyusziful/pictureorganizer/Service/`
-- Sub-packages with clear responsibilities:
-  - `Hash/` — format-aware content hashing and JPEG/TIFF/MP4 byte-level structure parsing.
-  - `ExifUtils/` — metadata read/write, with two backends (`ExifReadWriteIMR` = `metadata-extractor` + Adobe XMP Core in-process; `ExifReadWriteET` = ExifTool subprocess) fronted by `ExifService`.
-  - `Rename/`, `TimeShift/`, `Comparison/` — GUI-feature-specific services.
-  - Root classes: `DriveService`, `FolderService`, `ImageService`, `MediaDirectoryService`, `MediaFileGeneralService`, `MediaFileInstanceService`, `MediaFileService`, `MediaFileVersionService`, `Services` (misc helpers).
-- Depends on: DAL for persistence, DTO/Model for data shapes.
-- Used by: UI controllers, Main entries, tests.
-
-**DAL layer (`org.nyusziful.pictureorganizer.DAL`):**
-- Purpose: JPA/Hibernate persistence.
-- Location: `src/main/java/org/nyusziful/pictureorganizer/DAL/`
-- Pattern: DAO-per-aggregate with interface + `ImplHib` implementation extending a generic `CRUDDAOImpHib<T>` base. Example: `MediaFileVersionDAO` ← `MediaFileVersionDAOImplHib` ← `CRUDDAOImpHib<MediaFileVersion>`.
-- Contains: DAOs under `DAL/DAO/`, entities under `DAL/Entity/`, connection singletons `DBConnection`, `HibConnection`, `JPAConnection` at the package root.
-- Schema: JPA annotations on entities; Liquibase changelog under `src/main/resources/db/changelog/`; raw SQL under `src/main/resources/SQL/` and at project root (`albums.sql`, `createDB.sql`, etc.).
-
-**DTO layer (`org.nyusziful.pictureorganizer.DTO`):**
-- Purpose: Plain data carriers between layers (non-persistent).
-- Location: `src/main/java/org/nyusziful/pictureorganizer/DTO/`
-- Examples: `ImageDTO` (all public fields, used as hash-result and ingest-input), `ExifDTO`, `Meta`, `ProgressDTO`, `SummaryDTO`, `FolderSummaryDTO`, `VersionDTO`.
-
-**Model layer (`org.nyusziful.pictureorganizer.Model`):**
-- Purpose: Non-persistent domain objects used by GUI flows.
-- Location: `src/main/java/org/nyusziful/pictureorganizer/Model/`
-- Examples: `MediaDirectoryInstance`, `RenameFile`.
-
-**UI layer (`org.nyusziful.pictureorganizer.UI`):**
-- Purpose: JavaFX controllers and view models.
+**UI (presentation):**
+- Purpose: FXML scene graphs, controllers, view models (observable wrappers), view-specific helpers.
 - Location: `src/main/java/org/nyusziful/pictureorganizer/UI/`
-- Contains: `Contoller/` (FXML controllers — note spelling), `Elements/`, `Model/` (`TableViewMediaFileInstance`, `RenamingTask`, etc.), top-level task helpers (`CurrentTask`, `Progress`, `ProgressLeakingTask`).
-- Depends on: Service layer, FXML in `src/main/resources/fxml/`.
+- Contains: FXML controllers (`UI/Contoller/*`), renderable view models (`UI/Model/*`), reusable JavaFX elements (`UI/Elements/*`), static UI utilities (`UI/StaticTools.java`), global singletons for progress/task (`UI/Progress.java`, `UI/CurrentTask.java`), base task types (`UI/ProgressLeakingTask.java`).
+- Depends on: Service singletons, DTOs, `Main/CommonProperties`.
+- Used by: `PictureOrganizer` (the JavaFX `Application`).
+- Note: the directory name is literally `Contoller` (typo in code) and must be preserved.
+
+**Service (domain / business logic):**
+- Purpose: Orchestrate DAO calls, build domain DTOs, implement import/rename/compare/hash workflows.
+- Location: `src/main/java/org/nyusziful/pictureorganizer/Service/`
+- Contains:
+  - Entity-oriented singletons: `MediaFileService`, `MediaFileVersionService`, `MediaFileInstanceService`, `MediaDirectoryService`, `MediaFileGeneralService`, `DriveService`, `FolderService`, `ImageService`.
+  - Workflow sub-packages: `Service/Comparison/`, `Service/ExifUtils/`, `Service/Hash/`, `Service/Rename/`, `Service/TimeShift/`.
+  - Cross-cutting helper: `Service/Services.java` (backup drive detection).
+- Depends on: `DAL/DAO/*` (interfaces + Hib implementations), `DAL/Entity/*`, `DTO/*`.
+- Used by: UI controllers and `UI/ProgressLeakingTask` subclasses.
+
+**DAL (Data Access Layer):**
+- Purpose: Entity mappings (JPA), DAO interfaces with Hibernate implementations, JPA bootstrap.
+- Location: `src/main/java/org/nyusziful/pictureorganizer/DAL/`
+- Contains:
+  - Entity classes in `DAL/Entity/` (JPA `@Entity`).
+  - DAO interfaces + `*ImplHib` classes in `DAL/DAO/`.
+  - Connection bootstraps: `DAL/JPAConnection.java` (active), `DAL/HibConnection.java` (legacy native Hibernate), `DAL/DBConnection.java` (legacy raw JDBC).
+- Depends on: Jakarta Persistence, Hibernate Core, MySQL Connector/J, `persistence.xml`.
+- Used by: Services (never directly by UI).
+
+**DTO (transfer objects):**
+- Purpose: Transfer data between Service and UI without exposing managed JPA entities; aggregate query results.
+- Location: `src/main/java/org/nyusziful/pictureorganizer/DTO/`
+- Key DTOs: `MediafileInstanceDTO`, `Meta`, `ExifDTO`, `ImageDTO`, `FolderDTO`, `ProgressDTO`, `SummaryDTO` (interface), `DirectorySummaryDTO`, `FolderSummaryDTO`, `FileSummaryDTO`, `DirectoryVersionSummaryDTO`, `VersionDTO`.
+- Depends on: DAL entities (some DTOs reference `Folder`, `MediaFileVersion`, `MediaDirectory`).
+
+**Model (non-JPA domain helpers):**
+- Purpose: Lightweight domain objects not tied to persistence.
+- Location: `src/main/java/org/nyusziful/pictureorganizer/Model/`
+- Contains: `MediaDirectoryInstance.java` (parses `YYYY-MM-DD - YYYY-MM-DD Label` folder names into dates), `RenameFile.java`.
+
+**Main (bootstrap):**
+- Purpose: JavaFX application entry point and user preferences.
+- Location: `src/main/java/org/nyusziful/pictureorganizer/Main/`
+- Contains: `PictureOrganizer.java` (extends `javafx.application.Application`), `CommonProperties.java` (singleton backed by `java.util.prefs.Preferences`), `PresetUseCases.java`.
 
 ## Data Flow
 
-**PictureImport pipeline — watch → hash-check → import → XMP history:**
+**Application startup:**
 
-1. `FolderWatchService.start()` (`src/main/java/org/nyusziful/Main/FolderWatchService.java:65`) registers the watched directory for `ENTRY_CREATE` via the JDK `WatchService` API and launches a daemon thread running `watchLoop()`.
-2. The loop filters to `.jpg`/`.jpeg` via `isJpeg()`, sleeps 200 ms for OS flush, then calls `handleNewFile(file)`.
-3. `handleNewFile` (`FolderWatchService.java:124`) builds a `Set<FileStatus>`:
-   - `MediaFileHash.getHash(file)` (`src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java:100`) returns a cached `ImageDTO` keyed by `(canonicalPath, lastModified, size)`; internally dispatches on `Type.getType(file)` to `JPGHash.readDigest`, `TIFFHash.readDigest`, or `MP4Hash.readDigest`.
-   - `HashChecker.isInDatabase(imageHash)` (`HashChecker.java:15`) — a single-method interface; production wiring uses `MediaFileVersionDAOImplHib.getMediafileVersionByFileHash`, tests use a lambda.
-   - `new File(path + ".bak").exists()` checks for the EXIF-backup sidecar.
-   - `JPGHash.hasImageHash(file)` checks for a `porg:ImageHash` in the JPEG XMP APP1 segment.
-4. The status `EnumSet` and the `File` are pushed to the registered `FileEventListener`. The watch thread does not itself import — it only reports.
-5. The listener (in production, application code; in tests, a `BlockingQueue`) calls `ImportService.importFile(file)` (`src/main/java/org/nyusziful/Main/ImportService.java:119`):
-   - `MediaFileHash.getHash` — recompute/cache-hit the media hash.
-   - `writeHistory(file, imageHash)` — JPA transaction inserts `Image` + `MediaFileVersion` + `MediaFile` and links them. Deliberately does *not* create a `MediaFileInstance` because the watcher has no `Drive/Folder` context yet (documented in javadoc, `ImportService.java:42-46`).
-   - `JPGHash.addBackupExif(file, true)` — creates a `BACKUPID` APP1 segment and a `.bak` sidecar.
-   - `JPGHash.writeImageHash(file, imageHash)` — embeds `porg:ImageHash` into the JPEG XMP APP1 segment.
-   - `JPGHash.writeXmpIntegrity(file)` — writes `porg:XmpIntegrity` (covers the entire XMP packet including `xmpMM:History`).
-   - `ExifService.addXmpHistoryEvent(file, "2.0", [_contentHash change], null)` — appends an `xmpMM:History` IMPORT event. Shells out to ExifTool; if unavailable, logs a warning and returns success anyway.
-6. `FolderWatchService.pause()` / `resume()` let callers suspend event handling while performing writes without tearing the thread down.
+1. `PictureOrganizer.main` → `Application.launch(args)`.
+2. `PictureOrganizer.start(Stage)` sets `JPAConnection.setMode(DBMode.DEV)` (see `src/main/java/org/nyusziful/pictureorganizer/Main/PictureOrganizer.java:29`).
+3. Loads FXML `/fxml/main.fxml`, which instantiates `UI.Contoller.MainController`.
+4. `MainController.initialize` reads `CommonProperties`, attaches progress bindings to `Progress.getInstance()`, and embeds `/fxml/summary.fxml` + `/fxml/mediaDirectoryList.fxml` into the `BorderPane`.
+5. First DAO call lazily builds the JPA `EntityManagerFactory` (unit `mysql-picture` from `src/main/resources/META-INF/persistence.xml`).
+
+**Import / rename workflow:**
+
+1. User clicks a button in `main.fxml` → `MainController.handle*ButtonAction`.
+2. Directories are chosen via `UI/StaticTools.getDir` (JavaFX `DirectoryChooser`).
+3. A `ReadTask`/`ReorganizatorTask`/`SyncTask` (inner classes in `MainController`, all `ProgressLeakingTask` subclasses) is started on a new thread.
+4. The task calls `MediaFileInstanceService.getInstance()` to walk files, hash, and build `MediafileInstanceDTO` objects.
+5. `MediaFileInstanceService` in turn calls `MediaDAOImplHib`, `MediaFileInstanceDAOImplHib`, `FolderService`, `DriveService`, and `ExifService`.
+6. DTOs are wrapped into `RenameTableViewMediaFileInstance` view models and added to `MediaFileSet.getDataModel()` via `Platform.runLater`.
+7. `Progress.getInstance()` updates the `ProgressIndicator` and `AreaChart` in the bottom bar.
+
+**Summary / version-tree rendering (SummaryController):**
+
+1. `SummaryController.initialize` calls `MediaFileGeneralService.getInstance().loadDirectoryVersionStatus()`.
+2. Service delegates to `MediaGeneralDAOImplHib.loadDirectoryVersionStatus`, which runs a native SQL aggregate over `media_file_version` / `media_file` / `folder`.
+3. Each row becomes a `DirectorySummaryDTO` that classifies ids into `"Collision"` or `"NoCollision"` buckets.
+4. The directory tree (`TreeView<SummaryDTO> summaryTree` — the "Collision tree") is populated on demand: expanding a `DirectorySummaryDTO` fetches `FolderSummaryDTO`s via `loadDirectoryVersionStatus(Collection<Integer> mediaFileVersionIds)` which computes `MATCH / DISTINCT / MIX` between folders sharing versions (see `FolderSummaryDTO.compareWith`).
+5. Selecting an item triggers `updateVTree`, which calls `MediaFileGeneralService.loadDirectoryVersions(mediaDirectoryId)` → `MediaGeneralDAOImplHib.loadDirectoryVersions` to build a `VersionDTO` forest (the "Version tree", rooted in `TreeView<VersionDTO> versionTree`) from the parent/child graph of `MediaFileVersion` entities.
+6. Context menus in `SummaryTreeCell` invoke `MediaFileVersionService.setAsOriginal / setAsInvalid / setParent` to mutate version state.
 
 **State Management:**
-- **Watch state:** three `volatile` fields on `FolderWatchService` — `listener`, `paused`, `running`.
-- **Hash cache:** process-lifetime `ConcurrentHashMap<CacheKey, ImageDTO>` on `MediaFileHash` keyed by `(canonicalPath, lastModified, size)`.
-- **Persistence:** single `EntityManager` lazily created per call inside `JPAConnection.getEntityManager()`; transactions are begun on fetch and committed by callers (see `ImportService.writeHistory` and DAO methods).
-- **GUI preferences:** `CommonProperties` singleton backed by `java.util.prefs.Preferences`.
+- Global app state: `Main/CommonProperties` (paths, time zone, COPY/MOVE mode, picture set) persisted via `java.util.prefs.Preferences`.
+- Progress: `UI/Progress` singleton bound bidirectionally to UI `ProgressIndicator` and `AreaChart` series.
+- Data model for tables: `UI/Contoller/Rename/MediaFileSet` holds an `ObservableList<TableViewMediaFileInstance>` consumed by `mediaFileTableView.fxml`.
+- Persistence context: `JPAConnection` holds a single `EntityManager` per instance; `CRUDDAOImpHib` opens a transaction per call unless `batch=true` is passed.
 
 ## Key Abstractions
 
-**`HashChecker` (production seam):**
-- Purpose: Decouple the watcher from the DAL so tests can swap persistence.
-- Examples: `src/main/java/org/nyusziful/Main/HashChecker.java`, test lambda in `src/test/java/org/nyusziful/Main/FolderWatchImportTest.java:66`.
-- Pattern: Single-method functional interface.
+**Version tree:**
+- Purpose: Represents successive edits of the same logical image across folders. Each `MediaFileVersion` row has a `parent_id` pointing to the previous version of the same `MediaFile`; the root of a chain is the "original" version (`parent == null`, `isOriginal()` returns `true`). A `NULL parent_id` is the intended state for an original, not a missing link.
+- Entity: `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java` (self-referencing `@ManyToOne parent`).
+- Parent linkage: **Manual curation, not auto-inference.** The import path creates `MediaFileVersion` rows without assigning `parent`; the only code path that writes `parent_id` for a non-original is the "Set as Parent" context-menu action in `SummaryController.SummaryTreeCell` (`src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java:194-225`), which walks sibling tree items and calls `MediaFileVersionService.setParent`. A `FileSummaryDTO`-level variant of this menu is stubbed but not yet wired.
+- View DTO: `src/main/java/org/nyusziful/pictureorganizer/DTO/VersionDTO.java` — a node groups a set of `Folder`s that host the same version bundle; `specificVersions` (currently populated only on root nodes) lists versions unique to that folder set; DTO-level parent/children are rebuilt in `MediaGeneralDAOImplHib.loadDirectoryVersions` (`src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaGeneralDAOImplHib.java:119`), which runs two passes: first building root `VersionDTO`s from `parent_id IS NULL` rows, then attaching child `VersionDTO`s by walking `versionToParent` and a final reconciliation pass that matches remaining orphans to any node whose version map contains their parent MFV.
+- Rendering: `SummaryController.versionTree` with `VersionTreeCell` (`src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java:239`); tree expansion uses `addVTreeLevel` recursion over `VersionDTO.getChildren()`, which is populated reciprocally by `VersionDTO.setParent`.
+- Mutation API: `MediaFileVersionService.setAsOriginal`, `setAsInvalid`, `setParent` → `MediaFileVersionDAOImplHib`; `setParent` uses `MediaFileVersion.isAncestor` as a cycle-detection guard. See `.planning/codebase/CONCERNS.md` for known issues in this feature area.
 
-**`FileEventListener` (callback hook):**
-- Purpose: Carry `(File, EnumSet<FileStatus>)` out of the watch thread.
-- Examples: `FolderWatchService.FileEventListener` nested interface at `FolderWatchService.java:36`.
-- Pattern: Inner interface; callers provide a lambda and the watcher calls it from the watch thread.
+**Collision tree:**
+- Purpose: Highlights `MediaDirectory`s where the same logical `MediaFile` exists with more than one non-merged version (i.e., version conflict across backup folders).
+- Detection: SQL in `MediaGeneralDAOImplHib.loadDirectoryVersionStatus()` — groups by `media_file_id` with `count(distinct mfv.id) > 1` → bucket `"Collision"`, else `"NoCollision"`.
+- DTO: `DirectorySummaryDTO.idsMap` keys `"Collision"` / `"NoCollision"` with sets of media-file ids; `DirectoryVersionSummaryDTO` is a simpler variant split by `collisionVersionIds` / `noCollisionVersionIds`.
+- Rendering: `SummaryController.summaryTree` (the left-hand collision tree). Only directories with a non-empty `"Collision"` set are lazily expandable; expansion populates `FolderSummaryDTO` children via `loadDirectoryVersionStatus(Collection<Integer>)` (`src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaGeneralDAOImplHib.java:72`), which cross-compares folders using `FolderSummaryDTO.compareWith` returning `MATCH` / `DISTINCT` / `MIX`.
+- Resolution actions: `Set as original`, `Set as invalid`, `Set as Parent` menu items on folder/file cells (`SummaryController.SummaryTreeCell.updateItem`).
 
-**`Hasher` / `MediaFileSegment` / `MediaFileStruct<T>` (format polymorphism):**
-- Purpose: Common contract for format-specific parsers. Each hasher walks its container format (JPEG APP segments / MP4 boxes / TIFF IFDs) and digests only the media-data bytes.
-- Examples:
-  - `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/Hasher.java` — marker interface with a `formatHash` static formatter.
-  - `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileSegment.java` — `getStartAddress`/`getLength`.
-  - `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileStruct.java` — generic container of segments with `drawMap`, termination/warning messages.
-  - Concrete: `JPEGSegment`/`JPEGMediaFileStruct`, `ExifSegment`, `XmpAppSegment`, `TIFFMediaFileStruct`, `Ifd`, `IfdTag`, `ImageFileDirectory`.
+**Media type inheritance hierarchy:**
+- Purpose: Single-table inheritance split across four parallel families.
+- Pattern: Each family has an abstract-ish base + typed subclasses sharing a table via `@DiscriminatorColumn("file_type")`.
+- Tables: `media_file` (base `MediaFile` + `JPGMediaFile`, `RAWMediaFile`, `VideoMediaFile`), `media_file_version` (`MediaFileVersion` + JPG/RAW/Video variants), `media_file_instance` (`MediaFileInstance` + variants), `media_image` (`Media` + `JPGMedia`, `RAWMedia`, `VideoMedia`).
+- Concept: `MediaFile` = logical file identity; `MediaFileVersion` = a specific content hash/edit; `MediaFileInstance` = a physical copy of a version located at `Folder + filename` on a `Drive`; `Media` = image payload descriptor (orientation, GPS, keywords).
+- Discriminator dispatch: Services use `supportedRAWFileType` / `supportedJPGFileType` / `supportedVideoFileType` (`UI/StaticTools`) to pick the correct subclass in `MediaFileService.createMediaFile` and `MediaFileVersionService.createMediaFileVersion`.
 
-**`ImageDTO` (hash-result carrier):**
-- Purpose: Carry multiple hashes (`mediaHash`, `exifHash`, `fullHash`, `parentHash`), extracted EXIF, and type back from a hash computation.
-- Location: `src/main/java/org/nyusziful/pictureorganizer/DTO/ImageDTO.java`.
-- Pattern: Plain public-field DTO (not record, not bean).
+**Singleton service locator:**
+- Pattern: `public static XxxService getInstance()` with lazy init on each service class.
+- Examples: `MediaFileGeneralService.getInstance()` (`src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileGeneralService.java:26`), `MediaFileVersionService.getInstance()`, `MediaFileService.getInstance()`, `MediaFileInstanceService.getInstance()`, `MediaDirectoryService.getInstance()`, `JPAConnection.getInstance()`, `Progress.getInstance()`, `CurrentTask.getInstance()`, `CommonProperties.getInstance()`.
 
-**`MediaFileHash.Type` (format registry):**
-- Purpose: Single source of truth for extension → format mapping, driving both dispatch and display.
-- Location: `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java:28-55`.
-- Pattern: Enum with per-value extension array and a `static getType(File)` resolver.
+**Generic CRUD DAO:**
+- Interface: `CRUDDAO<T>` (`src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/CRUDDAO.java`) — `getAll`, `getById`, `getByIds`, `persist`, `merge`, `delete`, overloaded with `boolean batch`, plus `flush`, `close`.
+- Impl: `CRUDDAOImpHib<T>` (`src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/CRUDDAOImpHib.java`) — resolves `entityBeanType` via reflection from the generic superclass parameter and delegates to the shared `JPAConnection` `EntityManager`. Commits per call unless `batch` is true.
+- Concrete DAOs extend it: e.g., `MediaFileDAOImplHib extends CRUDDAOImpHib<MediaFile> implements MediaFileDAO`.
 
-**`ExifService` (metadata facade):**
-- Purpose: Hide the choice between in-process (`ExifReadWriteIMR`) and out-of-process (`ExifReadWriteET`) metadata backends.
-- Location: `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifService.java`.
-- Pattern: Stateless static facade that picks a backend per operation. `readFileMeta` uses IMR; `updateExif`, `getExif`, `createXmp` use ET; history writes are delegated to `XmpHistoryWriter`.
+**Tracking entity superclass:**
+- `TrackingEntity` (`src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/TrackingEntity.java`) — `@MappedSuperclass` adding `credate`, `creator`, `upddate`, `updater` stamped via `@PrePersist` / `@PreUpdate` using `COMPUTERNAME` env var.
 
-**`CRUDDAOImpHib<T>` (generic DAO base):**
-- Purpose: Reusable CRUD boilerplate for JPA entities.
-- Location: `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/CRUDDAOImpHib.java`.
-- Pattern: Subclassed per entity — e.g. `MediaFileVersionDAOImplHib extends CRUDDAOImpHib<MediaFileVersion>`.
-
-**`porg:` XMP namespace (durable identity):**
-- Purpose: Carry identity and integrity in-file so the DB can be rebuilt from disk.
-- Constants: `XmpHistoryWriter.PORG_NS = "https://pictureorganizer.nyusziful.org/xmp/1.0/"`, fields `ImageHash`, `XmpIntegrity`, `changes`, `previousImageHash`.
-- Location: `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/XmpHistoryWriter.java:56-60`, used by `JPGHash` for in-file writes and by `ExifService.addXmpHistoryEvent` for history entries.
+**Progress / background task base classes:**
+- `UI/ProgressLeakingTask<V>` extends `javafx.concurrent.Task<V>`; overloads `updateProgress(int, int)`.
+- `UI/Model/RenamingTask<V>` extends `ProgressLeakingTask`, carrying a `Collection<File> directories`.
+- Subclasses are defined as inner classes in `MainController` (`ReadTask`, `ReorganizatorTask`, `SyncTask`).
 
 ## Entry Points
 
-**`PictureOrganizer.main` (JavaFX application):**
-- Location: `src/main/java/org/nyusziful/pictureorganizer/Main/PictureOrganizer.java:64`.
-- Triggers: Declared as `mainClass` in `pom.xml` line 18 and packaged via `maven-assembly-plugin` + `launch4j` into `target/pictureOrganizer-3.0-SNAPSHOT-jar-with-dependencies.jar` and native `.exe`.
-- Responsibilities: `JPAConnection.setMode(DEV)`, load `fxml/main.fxml`, set stage size, `JPAConnection.shutdown()` on stop.
+**JavaFX application (primary):**
+- Location: `src/main/java/org/nyusziful/pictureorganizer/Main/PictureOrganizer.java`
+- Triggers: `main(String[] args)` → `launch(args)`; Maven plugin `javafx-maven-plugin` also uses this (`<mainClass>` in `pom.xml:18`).
+- Responsibilities: Set `JPAConnection` mode, load `main.fxml`, size the primary stage, call `JPAConnection.shutdown()` + `CommonProperties.save()` in `stop()`.
 
-**`FolderWatchService` (ingest runtime):**
-- Location: `src/main/java/org/nyusziful/Main/FolderWatchService.java`.
-- Triggers: Instantiated by a host that provides a watched `Path` and a `HashChecker`. Currently only driven from `FolderWatchImportTest`; no shipping CLI wrapper.
-- Responsibilities: OS file-system watcher, JPEG filtering, status classification, dispatch to listener.
+**Hasher CLI (launch4j executable):**
+- Location: `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/HashToFile.java`
+- Triggers: `pom.xml:78` launch4j execution "Hasher-exe" → `target/hash.exe`.
+- Responsibilities: Compute hashes for files and write them to an output file (headless).
 
-**`ImportService` (orchestrator, not an entry point):**
-- Location: `src/main/java/org/nyusziful/Main/ImportService.java`.
-- Triggers: Called by a `FileEventListener` once a file is classified.
-- Responsibilities: Runs the full import sequence documented in `importFile` javadoc (`ImportService.java:24-33`).
+**Verifier CLI (launch4j executable):**
+- Location: `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/VerifyHash.java`
+- Triggers: `pom.xml:107` launch4j execution "Verify-exe" → `target/verify.exe` (GUI header).
+- Responsibilities: Re-hash files and verify against stored hashes.
 
-**Per-class `main` methods (developer harnesses, not production):**
-- `MediaFileHash.main`, `JPGHash.main`, `ExifService.main` are ad-hoc harnesses pointing at hard-coded local paths (`G:\\...`, `H:\\...`). Not invoked by build tooling; useful only for interactive debugging.
+**Ad-hoc `main` harnesses (debug):**
+- `MediaGeneralDAOImplHib.main` (`src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaGeneralDAOImplHib.java:241`) drives version-tree loading against the DEV DB.
+- `MediaFileGeneralService.main`, `DBConnection.main`, `DriveService.main`, `StaticTools.main` — smoke-test helpers, not production entry points.
+
+**FXML controllers (secondary entry points from the scene graph):**
+- `UI.Contoller.MainController` — `main.fxml`
+- `UI.Contoller.SummaryController` — `summary.fxml`
+- `UI.Contoller.MetaTableViewController` — `metaTableView.fxml`
+- `UI.Contoller.Meta2TableViewController` — `meta2TableView.fxml`
+- `UI.Contoller.Rename.MediaFileTableViewController` — `mediaFileTableView.fxml`
+- `UI.Contoller.Rename.TablePanelController` — `tablePanel.fxml`
+- `UI.Contoller.Rename.DirectoryViewController` — `folderList.fxml`
+- `UI.Contoller.Rename.MediaDirectoryViewController` — `mediaDirectoryList.fxml`
+- `Service.Comparison.ComparePanelController` — `comparePanel.fxml`
+- `Service.Comparison.CompareTableViewController` — `compareTableView.fxml`
+- `Service.TimeShift.TimeLineController` — `timeline.fxml`
 
 ## Error Handling
 
-**Strategy:** Mixed — classic "empty/unknown sentinel" in hot paths (`MediaFileHash.EMPTYHASH = "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"`, `MediaFileHash.UNKNOWN = "ZZ..."`) with SLF4J warn-logs; checked exceptions propagated at transactional/IO boundaries.
+**Strategy:** Mixed; most flows catch `Exception` and either `printStackTrace()` or route through `UI/StaticTools.errorOut(String, Exception)` which opens a Swing `JOptionPane`.
 
 **Patterns:**
-- **Sentinel returns from hash layer:** failures in `MediaFileHash.compute` swallow the exception, log via SLF4J, and return a DTO whose `mediaHash` remains `EMPTYHASH`. Callers check for `MediaFileHash.EMPTYHASH.equals(...)` (see `ImportService.importFile:122`).
-- **Manual transaction rollback on `RuntimeException`:** `ImportService.writeHistory` begins a transaction, commits on success, and in `catch (RuntimeException)` rolls back inside a nested try (`if (tx.isActive()) tx.rollback()` wrapped in its own try/catch) before re-throwing.
-- **Best-effort side-effect with warn-on-fail:** `ImportService.importFile` catches `IOException`, `XMPException`, and `RuntimeException` from the XMP-history write and logs at WARN — the DB row and in-file hash are already durable at that point.
-- **Interrupted-thread preservation:** `FolderWatchService.handleNewFile` catches `InterruptedException` from `Thread.sleep` and calls `Thread.currentThread().interrupt()` before continuing.
-- **Ignored close errors:** `FolderWatchService.stop` wraps `watchService.close()` in `catch (IOException ignored)`.
+- DAO layer: try/commit/catch-rollback/finally-close — see `CRUDDAOImpHib.getAll` (`src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/CRUDDAOImpHib.java:30-53`). Rollback failures are silently swallowed (commented `log.error`).
+- UI tasks: `task.setOnFailed(a -> { task.getException().printStackTrace(); progressIndicator.progressProperty().unbind(); resetAction(); })` (`MainController.syncFolders`, `reorganizeFolder`, `ReadFolders`).
+- File selection dialogs: failure returns `null` and the action is aborted silently (`MainController.handleImportFromButtonAction`).
+- Schema validation is enforced: `persistence.xml` sets `hibernate.hbm2ddl.auto=validate`; a startup schema mismatch aborts `PictureOrganizer.start`.
 
 ## Cross-Cutting Concerns
 
 **Logging:**
-- Framework: SLF4J API (`org.slf4j.Logger`, `LoggerFactory.getLogger(Class)`), with Log4j 2 config at `src/main/resources/log4j2.xml`.
-- Pattern: `private static final Logger LOG = LoggerFactory.getLogger(ClassName.class);` on each class, parameterised messages (`LOG.warn("importFile: ... {}", e.getMessage())`).
+- Config: `src/main/resources/log4j2.xml` — SLF4J over Log4j2, `STDOUT` + rolling `FILE` appender under `../pictureOrganizer/logs/`.
+- Hibernate categories (`org.hibernate.SQL`, `org.hibernate.orm.jdbc.bind`, `org.hibernate.stat`, `org.hibernate.SQL_SLOW`, `org.hibernate.cache`) are set to `debug`/`trace` against `STDOUT`.
+- Application code mostly uses `System.out.println` / `e.printStackTrace()` rather than SLF4J loggers; `Service/ExifUtils/ExifReadWriteIMR` is one of the few classes that instantiates `LoggerFactory.getLogger(...)`.
 
-**Persistence & transactions:**
-- JPA via Hibernate 6.4.4 (`pom.xml` line 19), configured in `src/main/resources/META-INF/persistence.xml` with persistence units `mysql-picture` and `h2-picture`.
-- Schema evolution via Liquibase changelog `src/main/resources/db/changelog/db.changelog-master.xml` (plus versioned includes `v1-initial-schema.xml`, `v2-normalization.xml`, `v3-current-additions.xml`).
-- Connection pooling config: `src/main/resources/c3p0.properties`.
-- Mode selection: `JPAConnection.setMode(DBMode.TEST|DEV|PROD)` called before first `getInstance()`. Tests call `shutdown()` + `resetInstance()` + `setMode(TEST)` in `@Before` and restore PROD in `@After` (see `FolderWatchImportTest.setUp`/`tearDown`).
+**Validation:**
+- Hibernate schema validation (`hbm2ddl.auto=validate`) on startup.
+- Directory-name validation for `MediaDirectoryInstance` throws `IllegalArgumentException` when the folder name does not match `YYYY-MM-DD - YYYY-MM-DD Label` (`Model/MediaDirectoryInstance.java:36`).
+- File-type whitelist enforced in `UI/StaticTools.supported*FileType`.
 
-**External-process integration:**
-- ExifTool is invoked via `ProcessBuilder` by `ExifReadWriteET` (used by `ExifService.updateExif`, `createXmp`, `getExif`, and indirectly by `XmpHistoryWriter.writeXmpToImageViaExifTool`). Availability is probed in tests via `exiftool -ver` with `Assume.assumeTrue` skipping when absent (see `ImportIntegrationTest.exifToolAvailable`).
+**Authentication:**
+- Not applicable (single-user desktop app). MySQL credentials are embedded in `src/main/resources/META-INF/persistence.xml` (`user=picture`, `password=picture`).
 
-**Caching:**
-- `MediaFileHash.CACHE` — per-process `ConcurrentHashMap` keyed by `(canonicalPath, mtime, size)`. Bypassable with `getHash(file, true)` which still writes back the fresh result.
-
-**Authentication / Authorization:** Not applicable — this is a local desktop/headless tool against a local MySQL/H2 instance.
+**Concurrency:**
+- All heavy I/O runs on worker threads via `ProgressLeakingTask` + `new Thread(task).start()`.
+- UI mutations wrapped in `Platform.runLater`.
+- `JPAConnection` is a non-thread-safe singleton sharing a single `EntityManager` across threads — a known fragility the services work around by calling `flush()` / `close()` on commit boundaries.
 
 **Configuration:**
-- User preferences: `java.util.prefs.Preferences` via `CommonProperties`.
-- JDBC: hard-coded `jdbc:mysql://127.0.0.1:3306/{dev}pictureorganizer` inside `JPAConnection`, with the `dev` prefix toggled by `DBMode`.
-- No `.env`-style secrets loader; credentials live in `persistence.xml`.
+- `src/main/resources/META-INF/persistence.xml` — JPA unit `mysql-picture`, MySQL dialect, `hbm2ddl.auto=validate`, entity list, credentials.
+- `src/main/resources/c3p0.properties` — connection pool tuning (`unreturnedConnectionTimeout=2`, stack traces enabled).
+- `src/main/resources/log4j2.xml` — logger config.
+- `Main/CommonProperties` — user preferences via `Preferences.userNodeForPackage(PictureOrganizer.class)`; persists `InputDirectory` and `OutputDirectory` only.
+- `JPAConnection.DBMode` (`TEST` / `DEV` / `PROD`) selects the DB name prefix on the JDBC URL (e.g., `devpictureorganizer`).
 
 ---
 

@@ -5,95 +5,89 @@
 ## Languages
 
 **Primary:**
-- Java 21 - All application code (source/target set in `pom.xml` via `maven.compiler.source`/`maven.compiler.target`)
+- Java 21 - All application code under `src/main/java/org/nyusziful/pictureorganizer/`
+  - `maven.compiler.source` / `maven.compiler.target` set to `21` in `pom.xml`
 
 **Secondary:**
-- SQL (MySQL dialect) - Database schema and migration scripts under `src/main/resources/SQL/` and project-root `*.sql` files (e.g. `createDB.sql`, `albums.sql`, `migration_of_media_file.sql`, `duplicates.sql`)
-- FXML - JavaFX UI layouts in `src/main/resources/fxml/` (e.g. `main.fxml`, `comparePanel.fxml`, `mediaFileTableView.fxml`)
-- CSS - JavaFX stylesheets in `src/main/resources/styles/` (e.g. `Charts.css`)
+- SQL (MySQL dialect) - Schema and data scripts in `src/main/resources/SQL/` and project root (e.g. `createDB.sql`, `albums.sql`, `query.sql`)
+- FXML (XML-based JavaFX markup) - UI layouts in `src/main/resources/fxml/` (11 files, e.g. `main.fxml`, `comparePanel.fxml`, `timeline.fxml`)
+- CSS - JavaFX styling in `src/main/resources/styles/` (`Charts.css`, `Styles.css`)
+- XML - Configuration (`src/main/resources/META-INF/persistence.xml`, `src/main/resources/log4j2.xml`, `src/main/resources/old.hibernate.cfg.xml`)
 
 ## Runtime
 
 **Environment:**
-- JRE/JDK 21 (launch4j plugin pins `minVersion` to `${maven.compiler.target}` = 21 for both generated `.exe` launchers)
+- Java SE 21 (JDK 21) - desktop JVM, packaged as fat JAR and Launch4j `.exe` wrappers for Windows
+- JavaFX 23-ea+22 - UI toolkit, required on module path at runtime
 
 **Package Manager:**
-- Maven - Build + dependency management via `pom.xml`
-- Lockfile: none (Maven does not use lockfiles; versions pinned directly in `pom.xml`)
+- Apache Maven (uses standard Maven layout)
+- Lockfile: none (Maven uses declared versions directly; no `dependency-lock` plugin)
 
 ## Frameworks
 
 **Core:**
-- JavaFX 21 (with `java.fx.version` placeholder `23-ea+22` declared for `javafx-controls`/`javafx-fxml` in properties but overridden to `21` by concrete `javafx-base`/`javafx-graphics`/`javafx-controls`/`javafx-fxml`/`javafx-swing` deps) - Desktop UI, launched from `src/main/java/org/nyusziful/pictureorganizer/Main/PictureOrganizer.java` via `Application.start(Stage)` loading `/fxml/main.fxml`
-- Hibernate ORM 6.4.4.Final (`hibernate-core`, `hibernate-c3p0`) - JPA provider
-- Jakarta Persistence API 3.1.0 - JPA entity/EntityManager abstractions used by `src/main/java/org/nyusziful/pictureorganizer/DAL/JPAConnection.java` and `src/main/java/org/nyusziful/Main/ImportService.java`
-- c3p0 (via `hibernate-c3p0`) - JDBC connection pool (config: `src/main/resources/c3p0.properties`)
+- Hibernate ORM 6.4.4.Final (`org.hibernate.orm:hibernate-core`) - JPA provider, entity management, HQL
+- Jakarta Persistence API 3.1.0 (`jakarta.persistence:jakarta.persistence-api`) - JPA annotations on entities under `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/`
+- JavaFX 23-ea+22 (`org.openjfx:javafx-controls`, `org.openjfx:javafx-fxml`) - desktop GUI, controllers under `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/` (note the `Contoller` typo)
+- Hibernate C3P0 6.4.4.Final (`org.hibernate.orm:hibernate-c3p0`) - JDBC connection pooling; configured via `src/main/resources/c3p0.properties`
+- ModelMapper 3.0.0 (`org.modelmapper:modelmapper`) - entity/DTO mapping; DTOs live in `src/main/java/org/nyusziful/pictureorganizer/DTO/`
 
 **Testing:**
-- JUnit 4.13.2 - Unit/integration test runner (all test classes use `org.junit.Test`, e.g. `src/test/java/org/nyusziful/Main/FolderWatchImportTest.java`, `src/test/java/org/nyusziful/Main/ImportIntegrationTest.java`, `src/test/java/org/nyusziful/pictureorganizer/Service/ExifUtils/XmpHistoryWriterTest.java`, `src/test/java/org/nyusziful/pictureorganizer/Service/Hash/HashSpeedComparisonTest.java`)
-- Hamcrest-core 2.2 - Matchers (test scope)
-- H2 Database 2.2.224 (test scope) - In-memory DB backing the `h2-picture` persistence unit (MySQL compatibility mode) so integration tests do not need a running MySQL server
+- JUnit 4.13.2 (`junit:junit`) - unit test framework (test scope)
+- Hamcrest Core 2.2 (`org.hamcrest:hamcrest-core`) - matcher library for assertions
 
 **Build/Dev:**
-- `maven-compiler-plugin` 3.8.1 - Java compilation (source/target 21)
-- `maven-surefire-plugin` 2.16 - Test execution (configured to add `${java.home}/lib/jfxrt.jar` to classpath)
-- `maven-assembly-plugin` - Produces fat jar via `jar-with-dependencies` descriptor in the `package` phase
-- `launch4j-maven-plugin` 2.3.3 - Wraps the fat jar into two Windows EXEs (`target/hash.exe` console launcher for `org.nyusziful.pictureorganizer.Service.Hash.HashToFile` and `target/verify.exe` GUI launcher for `org.nyusziful.pictureorganizer.Service.Hash.VerifyHash`)
-- `javafx-maven-plugin` 0.0.8 - Runs the JavaFX app (main class `org.nyusziful.pictureorganizer.Main.PictureOrganizer`)
+- `maven-compiler-plugin` 3.8.1 - Java 21 source/target compilation
+- `maven-surefire-plugin` 2.16 - test execution (with JavaFX classpath additions)
+- `maven-assembly-plugin` (no version pinned) - builds `jar-with-dependencies` uber-JAR
+- `launch4j-maven-plugin` 2.3.3 (`com.akathist.maven.plugins.launch4j`) - wraps the fat JAR into Windows `.exe` binaries (`target/hash.exe`, `target/verify.exe`)
+- `javafx-maven-plugin` 0.0.8 (`org.openjfx`) - `mvn javafx:run` launcher for main class `org.nyusziful.pictureorganizer.Main.PictureOrganizer`
 
 ## Key Dependencies
 
-**Critical (media/EXIF/hashing business logic):**
-- `com.drewnoakes:metadata-extractor` 2.19.0 - Read-side EXIF/XMP/container parser. Heavily used by `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteIMR.java` (JPEG, TIFF, PNG, BMP, GIF, AVI, QuickTime/MOV, MP4, HEIF readers) and by `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/XmpHistoryWriter.java` for pulling existing XMP out of a JPEG before amending it.
-- `com.adobe.xmp:xmpcore` 6.1.11 - Adobe XMP Core for parsing/mutating/serialising XMP metadata. Used in `XmpHistoryWriter.java` (`XMPMetaFactory`, `XMPSchemaRegistry`, `PropertyOptions`, `SerializeOptions`) to append `xmpMM:History` entries with a proprietary `porg:` namespace (`https://pictureorganizer.nyusziful.org/xmp/1.0/`).
-- `commons-io:commons-io` 2.11.0 - `FilenameUtils` (extension handling in `MediaFileHash.java`, `ExifReadWriteIMR.java`, `XmpHistoryWriter.java`) and `FileUtils` (test fixtures copy files into temp watch dirs).
-- `com.garmin.fit:FIT` 2.0.20.16 - Garmin FIT SDK, declared with `<scope>system</scope>` and `<systemPath>${project.basedir}/src/main/resources/fit.jar</systemPath>` (bundled jar at `src/main/resources/fit.jar`). Imported only by `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/IfdNames.java` and `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java` — currently referenced but not a hot path for the import flow.
-- `com.univocity:univocity-parsers` 2.9.1 - CSV/TSV parsing; imported in `src/main/java/org/nyusziful/pictureorganizer/Service/Comparison/StaticTools.java`.
-- `mysql:mysql-connector-java` 8.0.29 - JDBC driver for production MySQL (`jdbc:mysql://127.0.0.1:3306/pictureorganizer` / `devpictureorganizer`).
-- `org.modelmapper:modelmapper` 3.0.0 - Entity↔DTO mapping.
+**Critical:**
+- `com.drewnoakes:metadata-extractor` 2.19.0 - EXIF/XMP/IPTC metadata extraction from images and video (JPEG, TIFF, PNG, HEIF, MP4, QuickTime, AVI, BMP, GIF); used heavily in `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteIMR.java`
+- `com.adobe.xmp:xmpcore` 6.1.11 - XMP metadata parsing (Adobe XMP Toolkit); imported in `ExifReadWriteIMR.java`
+- `commons-io:commons-io` 2.11.0 - filesystem utilities (file copy, hashing helpers, directory walking); used in 8+ classes including `MediaFileHash.java`, `Picture.java`, `MediaFileInstance.java`
+- `com.univocity:univocity-parsers` 2.9.1 - CSV parsing; used in `src/main/java/org/nyusziful/pictureorganizer/Service/Comparison/StaticTools.java`
+- `mysql:mysql-connector-java` 8.0.29 - MySQL JDBC driver (also declared via Hibernate dialect `org.hibernate.dialect.MySQLDialect`)
 
-**Hashing (JDK-native, no external deps):**
-- `java.security.MessageDigest` (MD5) + `java.security.DigestInputStream` - All content hashing in `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java`, `JPGHash.java`, `MP4Hash.java`, `TIFFHash.java`. No third-party hashing library is used.
-
-**Logging:**
-- `org.slf4j:slf4j-api` 2.0.5 - Logging facade
-- `org.apache.logging.log4j:log4j-slf4j2-impl` 2.20.0 - SLF4J → Log4j2 bridge
-- `org.apache.logging.log4j:log4j-core` 2.20.0 + `log4j-api` 2.20.0 - Log4j2 implementation (config at `src/main/resources/log4j2.xml`, rolling file appender writing to `../pictureOrganizer/logs/logAllfile.log`)
-
-**Infrastructure / misc:**
-- `org.jetbrains:annotations` 23.1.0 - Nullability annotations (compile scope)
+**Infrastructure:**
+- `org.slf4j:slf4j-api` 2.0.5 - logging facade
+- `org.apache.logging.log4j:log4j-core` 2.20.0 - log implementation (plus `log4j-api` and `log4j-slf4j2-impl` bridge)
+- `org.jetbrains:annotations` 23.1.0 - `@NotNull` / `@Nullable` authoring annotations
+- `com.garmin.fit:FIT` 2.0.20.16 - Garmin FIT SDK, declared as **system-scope** with `systemPath` pointing at `src/main/resources/fit.jar` (no Maven-central resolution); currently no `import com.garmin` found in code — the jar is shipped but appears unused by live Java sources
 
 ## Configuration
 
 **Environment:**
-- JPA/Hibernate: `src/main/resources/META-INF/persistence.xml` defines two persistence units:
-  - `mysql-picture` (prod/dev): MySQL dialect, `hbm2ddl.auto=validate`, user `picture` / password `picture` hardcoded in XML, URL set programmatically in `JPAConnection` based on `DBMode` (`PROD` → `pictureorganizer`, `DEV` → `devpictureorganizer`).
-  - `h2-picture` (test only): H2 in-memory (`jdbc:h2:mem:testpictorg;MODE=MySQL;DB_CLOSE_DELAY=-1`), `hbm2ddl.auto=create-drop`.
-- Connection pool: `src/main/resources/c3p0.properties` (debug unreturned connection traces, 2s timeout, SLF4J logger).
-- Logging: `src/main/resources/log4j2.xml` (console + rolling file, Hibernate SQL set to debug/trace).
-- User preferences: `java.util.prefs.Preferences.userNodeForPackage(PictureOrganizer.class)` in `src/main/java/org/nyusziful/pictureorganizer/Main/CommonProperties.java` stores last input/output directories on the OS-native preference store.
-
-**Key configs required at runtime:**
-- MySQL reachable at `jdbc:mysql://127.0.0.1:3306/` with database `pictureorganizer` (or `devpictureorganizer` in DEV mode) and user `picture`/`picture`. **Plaintext credentials committed in `persistence.xml`.**
-- `exiftool` on `PATH` for metadata-write operations (see INTEGRATIONS.md).
-- Legacy `old.hibernate.cfg.xml` present at `src/main/resources/old.hibernate.cfg.xml` (not wired in — superseded by `persistence.xml`).
+- No `.env` file; no environment variable reading detected
+- Java `Preferences` API (`Preferences.userNodeForPackage(PictureOrganizer.class)`) persists user-selectable input/output directories in `src/main/java/org/nyusziful/pictureorganizer/Main/CommonProperties.java` under keys `InputDirectory` / `OutputDirectory`
+- Runtime DB mode toggled in code via `JPAConnection.setMode(DBMode.DEV|TEST|PROD)` (set to `DEV` inside `PictureOrganizer.start` at `src/main/java/org/nyusziful/pictureorganizer/Main/PictureOrganizer.java:29`)
 
 **Build:**
-- `pom.xml` at project root — single-module Maven project.
-- No `.gitignore`-listed `.env`/secrets files detected at the root (env-var secrets pattern is not used).
+- `pom.xml` (Maven project descriptor)
+- `src/main/resources/META-INF/persistence.xml` (JPA persistence unit `mysql-picture`)
+- `src/main/resources/log4j2.xml` (Log4j 2 appenders + loggers; file appender path `../pictureOrganizer/logs/logAllfile.log`)
+- `src/main/resources/c3p0.properties` (Hibernate C3P0 connection-pool tuning)
+- `src/main/resources/old.hibernate.cfg.xml` (legacy Hibernate config — retained but replaced by `persistence.xml`)
+- `.gitignore` excludes `/target/`, `/logs/`, `/.idea/`, `*.iml`, `nbactions.xml`, `nb-configuration.xml`
 
 ## Platform Requirements
 
 **Development:**
-- JDK 21
+- JDK 21 on `PATH`
 - Maven 3.x
-- MySQL 8 server for non-test runs (or use `JPAConnection.setMode(DBMode.TEST)` to run against H2)
-- ExifTool binary on `PATH` for XMP write and history-append features
-- Windows is the development host (hard-coded `C:\` defaults in `CommonProperties`, launch4j produces `.exe` wrappers, absolute Windows paths in `main(...)` stubs across `MediaFileHash`, `ExifReadWriteIMR`, `ExifReadWriteET`)
+- JavaFX SDK present separately at runtime for IDE launches — per `README.md`: `--module-path "E:\Work\JAVA\javafx-sdk-21\lib" --add-modules javafx.controls,javafx.fxml`
+- Local MySQL 8.0 instance reachable at `127.0.0.1:3306` with schemas `pictureorganizer`, `devpictureorganizer`, `testpictureorganizer` (database name is prefix-switched by `JPAConnection` mode)
+- ExifTool CLI installed on `PATH` — invoked via `ProcessBuilder` in `Service/ExifUtils/ExifReadWriteET.java` and `Service/TimeShift/StaticTools.java`
 
 **Production:**
-- Windows desktop deployment via the two launch4j-generated executables (`target/hash.exe`, `target/verify.exe`) plus the JavaFX fat jar (`target/pictureOrganizer-3.0-SNAPSHOT-jar-with-dependencies.jar`).
-- Local MySQL 8 instance on `127.0.0.1:3306`.
+- Windows desktop (primary target — Launch4j produces `target/hash.exe` and `target/verify.exe`)
+- Fat JAR alternative: `target/${project.build.finalName}-jar-with-dependencies.jar` (cross-platform if JavaFX runtime supplied)
+- Main class: `org.nyusziful.pictureorganizer.Main.PictureOrganizer`
+- Auxiliary CLI entry points: `org.nyusziful.pictureorganizer.Service.Hash.HashToFile` (Hasher console app), `org.nyusziful.pictureorganizer.Service.Hash.VerifyHash` (Verifier GUI app)
 
 ---
 

@@ -2,228 +2,305 @@
 
 **Analysis Date:** 2026-04-19
 
-## Language & Build
+## Package Structure
 
-**Java Version:** 21 (source + target)
-- Declared in `pom.xml` as `<maven.compiler.source>21</maven.compiler.source>` / `<maven.compiler.target>21</maven.compiler.target>`
-- Build system: Maven (`pom.xml`); no Gradle / wrapper
+**Root package:** `org.nyusziful.pictureorganizer`
 
-**Modern Java features in use:**
-- `record` types (e.g. `CacheKey` inner record in `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java`)
-- Text block / switch expressions are NOT used consistently; classic `switch` statements dominate (`MediaFileHash.getDigest`, `JPGHash.readSegment`)
-- `var` is NOT used — explicit types everywhere
-- `List.of(...)` / `Arrays.asList(...)` both appear
+**Layer packages (PascalCase, atypical for Java — Java convention is lowercase):**
+- `DAL` - Data Access Layer (`DAL.DAO`, `DAL.Entity`)
+- `DTO` - Data Transfer Objects
+- `Main` - Application entry points and shared globals
+- `Model` - Non-persistent domain models
+- `Service` - Business logic grouped by domain (`Service.Comparison`, `Service.ExifUtils`, `Service.Hash`, `Service.Rename`, `Service.TimeShift`)
+- `UI` - JavaFX controllers and view models (note the typo `UI.Contoller` — preserved for compatibility)
 
-**No formatter config committed:**
-- No `.editorconfig`, Checkstyle, Spotless, Spotbugs, or google-java-format config found
-- Formatting is therefore de-facto IDE-driven (NetBeans-style header still present in legacy files, IntelliJ-style in newer files)
+**Rule for new code:** Follow the existing capitalized package segments (`DAL`, `Service.Hash`, etc.). Do NOT introduce lowercase siblings — the inconsistency already exists and mixing would worsen it.
 
 ## Naming Patterns
 
-**Packages:**
-- Root: `org.nyusziful.pictureorganizer` (main application)
-- Sibling root: `org.nyusziful.Main` (the newer import/watch flow — **mixes `PascalCase` segment `Main` into a package name**, which violates the standard `lowercase.only` package convention but is the pattern actually used)
-- Layered sub-packages use `PascalCase` segments: `.DAL.DAO`, `.DAL.Entity`, `.DTO`, `.Service.Hash`, `.Service.ExifUtils`, `.Service.Rename`, `.Service.Comparison`, `.UI.Controller`
+**Files:**
+- One public class per file; filename matches class name.
+- Most classes: `PascalCase` (e.g., `MediaFileInstanceService.java`, `JPGHash.java`).
+- A few tests still use `camelCase` class names (e.g., `fileRenamerTest.java`, `fileVersionTest.java`, `mediaDirectoryTest.java`). Legacy — new tests must use `PascalCase`.
+- Legacy abandoned code marked with lowercase prefix: `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/m_old.java`.
 
 **Classes:**
-- `PascalCase` (e.g. `FolderWatchService`, `JPGHash`, `MediaFileVersionDAOImplHib`)
-- DAO impls are suffixed `...DAOImplHib` (Hibernate) or `...DAOImplLocal`
-- Entity classes match the DB table name (e.g. `MediaFileVersion`, `JPGMediaFileInstance`)
-- A few classes break convention: `writeIfd.java`, `m_old.java`, `fileRenamerTest.java`, `fileVersionTest.java`, `mediaDirectoryTest.java` — lowercase first letter; these should be renamed but are left alone
+- `PascalCase` (e.g., `MediaFileVersion`, `CRUDDAOImpHib`).
+- DAO contracts suffixed `DAO` (`MediaFileDAO`, `CRUDDAO`).
+- DAO Hibernate implementations suffixed `DAOImplHib` or `ImplHib` (`MediaFileDAOImplHib`, `CRUDDAOImpHib` — note the abbreviation is inconsistent: `ImpHib` vs `ImplHib`). New implementations should use `ImplHib`.
+- Services suffixed `Service` (`MediaFileInstanceService`, `DriveService`, `FolderService`).
+- DTOs suffixed `DTO` (`MediafileInstanceDTO`, `FileSummaryDTO`, `VersionDTO`) — except `Meta`, `Picture`.
+- Entity classes carry no suffix (`Drive`, `Folder`, `Image`, `MediaFile`).
 
-**Methods:**
-- `camelCase` (e.g. `getMediafileVersionByFileHash`, `writeImageHash`, `checkBackupExif`)
-- Boolean predicates prefer `is...` / `has...` / `check...` (`hasImageHash`, `isPaused`, `checkIntegrity`)
-
-**Fields:**
-- Instance fields: `camelCase` (`watchDir`, `hashChecker`, `tempDir`)
-- `private final` is the default for injected collaborators
-- `volatile` is used for state shared between the watch thread and callers (`FolderWatchService.paused`, `running`, `listener`)
+**Methods/Fields:**
+- `camelCase` everywhere (`getMediaFileVersion`, `originalVersion`, `dateStoredLocal`).
+- Getters/setters mandatory for every persisted field (Hibernate convention).
+- Boolean getters use `is` prefix when the type is `boolean` (`isStandalone`, `isBackup`) but `Boolean` (boxed) getters occasionally use `get` (`getInvalid`) — keep consistent within one entity.
+- A few fields/accessors use `snake_case` (`camera_make`, `camera_model`, `setCamera_make` on `Image`). Treat as legacy — do NOT add more; new fields must use `camelCase`.
 
 **Constants:**
-- `UPPER_SNAKE_CASE` for immutable statics (`XMPMM_NS`, `PORG_PREFIX`, `BACKUPID`, `SOFTWARE_VERSION`, `WATCH_TIMEOUT_SEC`, `TEST_JPG`)
-- Logger instance is conventionally `private static final Logger LOG` (e.g. `src/main/java/org/nyusziful/Main/ImportService.java:36`, `MediaFileHash.java:57`, `JPGHash.java:33`)
-- A handful of old files expose non-final statics (`MediaFileHash.EMPTYHASH` is `public static String`, not `final`) — legacy
+- `UPPER_SNAKE_CASE` for true constants: `EMPTYHASH`, `UNKNOWN`, `BACKUPID`, `SKIP_ORIENTATION` in `Service/Hash/MediaFileHash.java` and `JPGHash.java`.
+- Static logger fields typically named `LOG` (`MediaFileHash`, `JPGHash`, `MP4Hash`, `TIFFHash`). One file uses `logger` (`ExifReadWriteIMR`) — prefer `LOG` for new code.
 
-**Enums:**
-- `PascalCase` enum type, `UPPER_SNAKE_CASE` constants (`FileStatus.NOT_IN_DB`, `FileStatus.EXIF_BACKUP_MISSING`, `FileStatus.HASH_MISSING`, `JPAConnection.DBMode.TEST / PROD`, `MediaFileHash.Type.JPG`)
+## Java Version & Language Features
 
-## File Headers
-
-**Legacy files:** Carry the NetBeans-generated banner:
-```java
-/*
- * To change this license header, choose License Headers in Project Properties.
- * To change this template file, choose Tools | Templates
- * and open the template in the editor.
- */
-```
-Seen in e.g. `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java`, `JPGHash.java`, `TIFFHash.java`, `MP4Hash.java`, `ExifService.java`.
-
-**Newer files:** No header, just `package` line (e.g. `src/main/java/org/nyusziful/Main/FolderWatchService.java`, `ImportService.java`, `HashChecker.java`, `XmpHistoryWriter.java`).
-
-When adding new files, **do not add the NetBeans header**.
-
-## Javadoc Style
-
-Newer code has rich class- and method-level Javadoc with:
-- `<p>` paragraph breaks
-- `<ol>` / `<ul>` ordered/unordered lists
-- `@param` / `@return` / `@throws` tags
-- `{@link ...}` cross-references
-- Inline `{@code ...}` for identifiers
-
-Examples of the target style: `src/main/java/org/nyusziful/Main/ImportService.java:24-33`, `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/XmpHistoryWriter.java:25-50`, `src/main/java/org/nyusziful/Main/FolderWatchService.java:13-26`.
-
-Legacy files often have stub Javadoc (`/** @author gabor */`) — leave as-is, but add proper Javadoc when touching them.
+- Java 21 source/target (`pom.xml` lines 16-17).
+- Pattern matching for `instanceof` is used (e.g., `if (!(o instanceof MediaFile other)) return false;` in `MediaFile.equals`, `MediaFileVersion.equals`, `Drive.equals`, `Folder.equals`, `MediaDirectory.equals`, `MediaFileInstance.equals`).
+- Enhanced `switch` not observed — classic `switch` with `case X: ... break;` is used (see `src/test/java/org/nyusziful/pictureorganizer/Service/Backend/MediaTest.java`).
+- No records; all data carriers are plain classes with public fields (`DTO/Meta.java`) or getter/setter classes.
 
 ## Code Style
 
-**Indentation:** 4 spaces (no tabs).
+**Formatting:**
+- No `.editorconfig`, `.prettierrc`, Checkstyle, Spotless, or Spotbugs config detected in the repo root or `pom.xml`.
+- Effective style is IntelliJ IDEA default (project uses `.idea/`): 4-space indent, braces on same line, no trailing whitespace.
+- Line length: not enforced; some lines in entities and DAOs exceed 200 chars (e.g., `MediaFile.equals` line, `JPAConnection` JDBC URL concat).
 
-**Braces:** K&R / "egyptian" (`if (...) {` same line); short guard clauses occasionally on the same line (`if (running) return;`).
+**Linting:**
+- None. No static analysis plugin is configured in `pom.xml`.
+- `org.jetbrains:annotations` 23.1.0 is on the classpath but `@Nullable` / `@NotNull` are not widely used; nullability is implicit.
 
-**Line length:** No hard limit enforced; typical soft wrap ≈ 120. Long Hibernate JPQL queries and long `printf` format strings routinely exceed it.
+## Import Organization
 
-**Imports:**
-- Explicit imports (no `*` wildcards in most files, though a few legacy files use `java.io.*`, `java.nio.file.*`)
-- Standard grouping observed in newer code:
-  1. Third-party (`com.adobe...`, `com.drew...`, `org.apache...`)
-  2. JUnit / Jakarta
-  3. Project (`org.nyusziful...`)
-  4. `java.*` / `javax.*`
-  5. `static` imports last
-- **Do not re-order imports of legacy files you don't otherwise touch** — it creates noise commits.
+**Observed order (IntelliJ default):**
+1. Third-party / standard-library packages (`jakarta.persistence.*`, `java.util.*`, `org.apache.commons.io.*`).
+2. Project packages (`org.nyusziful.pictureorganizer.*`).
+3. Static imports at the bottom (`import static org.junit.Assert.*;`, `import static java.lang.Boolean.TRUE;`).
+
+No wildcard suppression; `jakarta.persistence.*` wildcard is common in entities (e.g., `MediaFile.java` line 5). Do NOT convert to specific imports — matches project style.
+
+**Path Aliases:** Not applicable (Java).
 
 ## Error Handling
 
-**Exception types used:**
-- `IOException` (checked) — thrown from file-IO helpers, scanners, hashers; propagated via `throws` on the hot path, converted to `return false` / `return null` at orchestration boundaries
-- `XMPException` (checked, from `com.adobe.internal.xmp`) — handled alongside `IOException` at the `XmpHistoryWriter` / `JPGHash` boundary
-- `RuntimeException` — caught to detect "ExifTool missing on PATH" in `ImportService.importFile` (`src/main/java/org/nyusziful/Main/ImportService.java:138-142`)
-- `NoSuchAlgorithmException` — swallowed (hash methods return the empty DTO), because MD5 is guaranteed in the JRE
+**DAO transaction pattern (used throughout `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/`):**
 
-**Patterns:**
+```java
+EntityManager entityManager = jpaConnection.getEntityManager();
+EntityTransaction transaction = entityManager.getTransaction();
+try {
+    // ... entityManager.persist / find / merge / remove ...
+    if (!batch) transaction.commit();
+} catch (RuntimeException e) {
+    try {
+        transaction.rollback();
+    } catch (RuntimeException rbe) {
+//        log.error("Couldn't roll back transaction", rbe);  // commented out everywhere
+    }
+    throw e;
+} finally {
+    if (entityManager != null && !batch) {
+        entityManager.close();
+    }
+}
+```
 
-1. **Boolean-return orchestration methods swallow and log** — the import pipeline returns `false` rather than propagating, and logs via SLF4J:
-   ```java
-   public boolean writeImageHash(File file, String hexHash) {
-       try {
-           ...
-           return XmpAppSegment.rewriteWithXmpSegment(file, struct, xmpSeg, newSeg);
-       } catch (Exception e) {
-           LOG.error("writeImageHash failed for {}: {}", file, e.getMessage());
-           return false;
-       }
-   }
-   ```
-   Seen in `JPGHash.writeImageHash`, `readImageHash`, `writeXmpIntegrity`, `verifyXmpIntegrity`.
+See `CRUDDAOImpHib.java` lines 30-52 (getAll), 116-138 (persist), 145-167 (merge), 189-208 (delete).
 
-2. **Manual transaction rollback** in DAO-ish code:
-   ```java
-   try {
-       ...
-       tx.commit();
-   } catch (RuntimeException e) {
-       try { if (tx.isActive()) tx.rollback(); } catch (RuntimeException ignore) { /* best-effort */ }
-       throw e;
-   }
-   ```
-   `ImportService.writeHistory:74-78`, `MediaFileVersionDAOImplHib.getMediafileVersionByFileHash:30-42`.
+**Conventions:**
+- Every DAO method has a non-batch overload (`method(args)`) that delegates to the batch-capable variant (`method(args, boolean batch)`). When `batch == true` the caller owns the transaction/close lifecycle.
+- Caller-catches `RuntimeException`; no custom exception hierarchy.
+- Rollback failures are silently swallowed (log line commented). This is a known debt — see `.planning/codebase/CONCERNS.md` when generated.
+- Throwing `new RuntimeException("more than one Mediafile for ...")` as the escape-hatch for unexpected DB state (`MediaFileDAOImplHib.java` line 78).
 
-3. **Empty / swallowed catches** appear in legacy code (`catch (Exception e) { }` in `MediaFileHash.compute:156-158`, `JPGHash.readDigest:548-549`) — **do not add new ones**; prefer SLF4J warn/error.
-
-4. **Best-effort with comment** — when a failure should not abort the flow:
-   ```java
-   try { if (tx.isActive()) tx.rollback(); } catch (RuntimeException ignore) { /* best-effort */ }
-   ```
-
-**try-with-resources:**
-- Used consistently for `InputStream` / `OutputStream` / `FileInputStream` / `DigestInputStream` / `BufferedInputStream` — see `JPGHash.scan:341-349`, `XmpHistoryWriter.readOrCreateXmpMeta:110-112`, `HashSpeedComparisonTest.plainMd5:94-100`.
-- Legacy code in `JPGHash.addBackupExif` still uses manual `close()` calls — do not replicate.
+**Application-level:**
+- Checked exceptions (`IOException`, `ImageProcessingException`, `NoSuchAlgorithmException`) are commonly caught, `e.printStackTrace()` invoked, and execution continues — e.g., `ExifPreReadTest.java` lines 54-58; `Main/PictureOrganizer.java` start method declares `throws Exception`.
+- Prefer wrapping printStackTrace calls in logger calls for new code (see Logging section).
 
 ## Logging
 
-**Framework:** SLF4J 2.0.5 API (`org.slf4j:slf4j-api`) backed by Log4j 2.20 (`org.apache.logging.log4j:log4j-slf4j2-impl`).
-- Runtime config: `src/main/resources/log4j2.xml`
-- Appenders: Console (`STDOUT`) + rolling file (`../pictureOrganizer/logs/logAllfile.log`)
-- Root level: `info`; Hibernate loggers at `debug`/`trace`
+**Framework stack:**
+- SLF4J API 2.0.5 (`org.slf4j:slf4j-api`) — used in application code.
+- Log4j2 2.20.0 via `log4j-slf4j2-impl` bridge (`pom.xml` lines 141-160).
+- Configured by `src/main/resources/log4j2.xml`.
 
-**Logger instantiation:**
+**Logger declaration pattern (preferred):**
+
 ```java
-private static final Logger LOG = LoggerFactory.getLogger(ClassName.class);
-```
-- Variable name is `LOG` (uppercase) — used in `ImportService`, `JPGHash`, `MediaFileHash`, `TIFFHash`, `MP4Hash`, `XmpHistoryWriter`, `ExifReadWriteIMR`, etc.
-- A few legacy files use different names (`log`, `logger`) — leave when untouched.
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-**Placeholder style:** SLF4J `{}` placeholders, not `String.format`:
+public class JPGHash implements Hasher {
+    private static final Logger LOG = LoggerFactory.getLogger(JPGHash.class);
+    ...
+}
+```
+
+Files following the pattern: `Service/Hash/JPGHash.java:30`, `Service/Hash/MP4Hash.java:30`, `Service/Hash/MediaFileHash.java:56`, `Service/Hash/TIFFHash.java:28`, `Service/ExifUtils/ExifReadWriteIMR.java:41` (uses non-final `logger`).
+
+**Log4j2 config (`src/main/resources/log4j2.xml`):**
+- Two appenders: `STDOUT` (console) and `FILE` (rolling `logAllfile.log` under `../pictureOrganizer/logs`, 19500 KB rotation, 10 files kept).
+- Pattern: `%-5p | %d{yyyy-MM-dd HH:mm:ss} | [%t] %C{2} (%F:%L) - %m%n`.
+- Root level: `info` -> STDOUT + FILE.
+- **Hibernate-specific loggers** (recently added per commit `81751c8 Debug Hibernate logging`):
+  - `org.hibernate.SQL` at `debug` -> STDOUT only
+  - `org.hibernate.orm.jdbc.bind` at `trace` -> STDOUT only
+  - `org.hibernate.stat` at `trace` -> STDOUT only
+  - `org.hibernate.SQL_SLOW` at `trace` -> STDOUT only
+  - `org.hibernate.cache` at `trace` -> STDOUT only
+  - `com.mchange` at `debug` -> STDOUT + FILE (c3p0 pool diagnostics)
+- These are DEBUG-level by default; loggers should be raised to `warn` before production packaging.
+
+**Anti-pattern — `System.out.println` is still pervasive:**
+- 83 occurrences across 20 files in `src/main/java` (grep `System.out.println`).
+- Heaviest offenders: `Main/PresetUseCases.java` (41), `Service/Comparison/ComparePanelController.java` (5), `Service/ExifUtils/ExifReadWriteIMR.java` (3).
+- `Main/PictureOrganizer.java` and most service classes still mix `System.out` with no logger.
+- Rule for new code: use `LOG.info/debug/warn/error`. Do not add new `System.out.println` calls.
+
+## Comments
+
+**Observed:**
+- Most files carry an auto-generated NetBeans header: `/* To change this license header, choose License Headers in Project Properties. ... @author gabor */`. Leave existing headers in place; do NOT add new ones to new files.
+- Large commented-out code blocks are common (dead `main` methods with hardcoded Windows paths in `JPGHash`, `MediaFileHash`, `ExifService`; alternative constructors and query variants in entities and DAOs). Remove when touching the file rather than leaving in new files.
+- `//TODO` comments (34 occurrences across 20 files in `src/`) mark known follow-ups. When adding new TODOs include a short description, e.g., `//TODO for broken files this might be not ok` (`MediaFileVersion.java:105`).
+
+**JavaDoc:**
+- Sparse and inconsistent. `ExifService.readFileMeta` has proper JavaDoc (`src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifService.java:29-34`). Most public methods are undocumented.
+- Add JavaDoc to new public service methods; it is not required for getters/setters.
+
+## Hibernate Entity Patterns
+
+All entities live in `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/`.
+
+**Common structure (see `MediaFile.java`, `MediaFileVersion.java`, `MediaFileInstance.java`):**
+
 ```java
-LOG.warn("importFile: XMP history write skipped for {} (ExifTool unavailable?): {}",
-         file, e.getMessage());
+@Entity
+@Inheritance(strategy = InheritanceType.SINGLE_TABLE)
+@Table(name = "<snake_case_table>")
+@DiscriminatorColumn(name = "file_type")
+@DiscriminatorValue("DEF")
+public class MediaFile extends TrackingEntity {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id", updatable = false, nullable = false)
+    protected int id = -1;
+
+    // ... @ManyToOne / @OneToOne / @Column fields ...
+
+    public MediaFile() {
+        // this form used by Hibernate
+    }
+    // ... parameterised constructor ...
+}
 ```
 
-**`System.out.println` is still present** in ~29 files for legacy debugging/benchmark output. Acceptable in:
-- `HashSpeedComparisonTest` (a benchmark, by design)
-- `main(String[] args)` smoke-test entrypoints inside service classes (`MediaFileHash.main`, `JPGHash.main`, `ExifService.main`)
-- Do NOT use `System.out` in new production code paths.
+**Rules:**
+- Every entity has a protected/public no-arg constructor with the comment `// this form used by Hibernate`. Preserve this comment — it documents intent.
+- `id` is a primitive `int` initialised to `-1`; this sentinel is used by `equals` to mean "not yet persisted" (`getId() == -1 || other.getId() == -1`).
+- Column names are `snake_case` (database-driven): `name="media_directory_id"`, `name="original_version_id"`. Table names follow the same convention: `media_file`, `media_file_version`, `media_file_instance`.
+- Discriminator column `file_type` is used for SINGLE_TABLE inheritance on `MediaFile`, `MediaFileVersion`, `MediaFileInstance`, `Media` — with `"DEF"` on the base and extension-specific values on subtypes (`@DiscriminatorValue("JPG")` in `JPGMediaFile.java:7`, also `RAW`, `VID`).
+- Base class `TrackingEntity` (`src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/TrackingEntity.java`) is `@MappedSuperclass` providing `credate`, `creator`, `upddate`, `updater` populated via `@PrePersist` / `@PreUpdate`, using `System.getenv("COMPUTERNAME")` for the creator — Windows-specific.
+- Unique constraints are declared on `@Table`: see `Folder` (drive_id + path), `MediaFileInstance` (folder_id + filename), `Image` (odid + type).
+- Enums are persisted as strings: `@Enumerated(EnumType.STRING) @Column(length=5, name="media_type", columnDefinition="varchar")` in `Media.java:28-30`.
+- `@Transient` for derived / path-resolved fields (`Folder.javaPath`, `MediaFileInstance.filePath`, `MediaDirectory.conflicting`, `Image.dateTaken` vs. stored `dateTakenString`).
+- Persistence unit `mysql-picture` is declared in `src/main/resources/META-INF/persistence.xml`; every entity class must be registered there — there is no `autoDetectAnnotatedClasses`.
+- `hibernate.hbm2ddl.auto` is `validate` (commit `1150cf4 Schema Validation`) — schema changes must be applied via SQL scripts in `src/main/resources/SQL/` and project-root `*.sql` files.
 
-## Nullability
+**equals / hashCode pattern (all persisted entities):**
 
-**`Optional<T>` is NOT used** in business/service code (only appears in JavaFX `TableColumn`-related DTO getters: `DirectorySummaryDTO`, `FolderSummaryDTO`, `FileSummaryDTO`).
+```java
+@Override
+public boolean equals(Object o) {
+    if (this == o) return true;
+    if (!(o instanceof MediaFile other)) return false;
+    return getId() == other.getId()
+        || ((getId() == -1 || other.getId() == -1)
+            && /* business key comparison */);
+}
 
-**Null returns are the contract:**
-- `JPGHash.readImageHash(File)` → `String or null`
-- `MediaFileVersionDAOImplHib.getMediafileVersionByFileHash(String)` → entity or `null`
-- `XmpAppSegment.findXmpApp1(...)` → segment or `null`
+@Override
+public int hashCode() {
+    return Objects.hash(/* stable business key */);
+}
+```
 
-Callers defend with explicit null checks (`if (xmpSeg == null) return false;`).
+See `MediaFile.java:47-57`, `MediaFileVersion.java:102-111`, `Drive.java:60-69`, `Folder.java:76-86`, `MediaDirectory.java:76-86`, `MediaFileInstance.java:113-125`. New entities MUST follow this pattern — the `id == -1` fallback lets unsaved and saved instances compare meaningfully.
 
-**Annotations:**
-- `org.jetbrains.annotations` is on the classpath (`pom.xml`) but `@Nullable` / `@NotNull` are **not** used systematically
-- Do not introduce them on a per-file basis; consistency is lacking
+## toString Convention (recently unified — commit `be4cf0d toString unified`)
 
-**Sentinel constants** are preferred over null in hash code:
-- `MediaFileHash.EMPTYHASH = "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"` — "no hash computable"
-- `MediaFileHash.UNKNOWN   = "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"` — "unknown file type"
-- Callers compare with `.equals(...)` (`if (MediaFileHash.EMPTYHASH.equals(imageHash)) ...`)
+14 classes override `toString()` (grep: `@Override public String toString()` across `src/main/java`):
 
-## Concurrency
+- `DAL/Entity/Drive.java`
+- `DAL/Entity/Folder.java`
+- `DAL/Entity/Image.java`
+- `DAL/Entity/MediaDirectory.java`
+- `DAL/Entity/MediaFileInstance.java`
+- `DAL/Entity/MediaFileVersion.java`
+- `DTO/DirectorySummaryDTO.java`
+- `DTO/FileSummaryDTO.java`
+- `DTO/FolderSummaryDTO.java`
+- `DTO/Meta.java`
+- `DTO/VersionDTO.java`
+- `Model/MediaDirectoryInstance.java`
+- `Service/Hash/ImageFileDirectory.java`
+- `Service/Hash/JPEGSegment.java`
 
-- `FolderWatchService` runs a daemon thread (`src/main/java/org/nyusziful/Main/FolderWatchService.java:70-72`)
-- Shared mutable state uses `volatile` (`running`, `paused`, `listener`) — no `synchronized` blocks
-- `ConcurrentHashMap` backs `MediaFileHash.CACHE` (line 77)
-- Tests use `BlockingQueue` / `LinkedBlockingQueue` to receive cross-thread events (see `FolderWatchImportTest:54`)
+**Two acceptable shapes:**
 
-## Function / Method Design
+1. **Debug-friendly key=value (for DTOs and entities with multiple business fields):**
 
-**Size:** Wide range. Hashing / parsing methods are long (100+ lines) due to byte-level protocol handling — tolerated for that domain (`JPGHash.scan`, `JPGHash.addBackupExif`). Service orchestrators are short (`ImportService.importFile` ≈ 25 lines).
+    ```java
+    @Override
+    public String toString() {
+        return "MediaFileVersion{" +
+                "id=" + id +
+                ", parent=" + parent +
+                ", invalid=" + getInvalid() +
+                '}';
+    }
+    ```
 
-**Parameters:** `File` is the universal handle for file-system input (not `Path`). `Path` is used only at the `FolderWatchService` / temp-directory boundary.
+    (`MediaFileVersion.java:200-207`, also used in `Drive.java:42-49`, `Image.java:133-141`.)
+
+2. **Human-readable composite (for path-like / displayable entities):**
+
+    ```java
+    @Override
+    public String toString() {
+        return folder + "\\" + filename;   // MediaFileInstance.java:152-155
+    }
+
+    @Override
+    public String toString() {
+        return firstDate + " - " + lastDate + (label.isEmpty() ? "" : " " + label);
+    }   // MediaDirectory.java:31-34
+    ```
+
+**Rules:**
+- Entities and DTOs should override `toString`. Services, DAOs, and controllers should not.
+- Keep field order consistent: `id` first, then business-key fields, then state flags.
+- Do NOT include lazy-loaded collections or back-references (would trigger loads / infinite recursion).
+- `Drive.toString()` still labels itself `"DriveDTO{..."` (legacy). Don't copy that header into new entities — use the real class name.
+
+## Function Design
+
+**Size:**
+- No enforced limit. Service methods can reach 100+ lines (e.g., `MediaFileInstanceService.readMediaFilesFromFolderInternal`). Consider splitting when adding new logic, but matching local style is acceptable for small additions.
+
+**Parameters:**
+- DAO methods expose both plain and `boolean batch`-suffixed overloads (see `CRUDDAO` interface). Add both when extending a DAO.
+- Services occasionally accept `ProgressDTO` / `ProgressLeakingTask` for UI feedback — keep as the last parameter when present.
 
 **Return values:**
-- Orchestration / side-effect methods return `boolean` (success indicator)
-- Read methods return either the value or `null`
-- DTOs (`ImageDTO`, `Meta`) are passed in and mutated (see `JPGHash.readDigest(byte[], ImageDTO)`) — **in-out parameter pattern**, a deliberate choice to avoid allocating many wrapper DTOs while scanning large files
+- Collections returned as `List<T>` / `Collection<T>` / `Set<T>` directly (no `Optional`, no defensive copies).
+- `null` is a legitimate "not found" signal from DAO `getById` and service lookups — callers must null-check.
 
-## Module / Access Visibility
+## Module Design
 
-- `public` on service static methods that act as the API (`JPGHash.writeImageHash`, `ExifService.addXmpHistoryEvent`)
-- `static final` package-private constants on helper classes (`XmpHistoryWriter.XMPMM_NS`, `STEVT_NS`) — intentionally exposed to tests in the same package
-- Inner classes: `static class` for test-parameter holders (`HashTest.TestData`, `JPGHashTest.TestData`) and for event carriers (`FolderWatchImportTest.FileEvent`)
+**Exports:**
+- No `module-info.java`; the project runs on the classpath, not the module path (despite JavaFX being modular). Do NOT add `module-info.java` without coordinating with Launch4j / assembly config in `pom.xml`.
 
-## Where to Add New Code
+**Singletons:**
+- Common pattern: `private static X instance; public static X getInstance() { ... }`. Used by `JPAConnection`, `HibConnection`, `MediaFileInstanceService`, `MediaDirectoryService`, `MediaFileService`, `MediaFileVersionService`, `CommonProperties`. Matches existing style — use for new service-layer classes that hold DAO handles.
+- Note: `DriveService`, `FolderService`, `ImageService` are instantiated via `new` from within other services (`MediaFileInstanceService` constructor lines 42-48). Inconsistent but accepted.
 
-| Kind of code | Location |
-|---|---|
-| Import / folder-watch orchestration | `src/main/java/org/nyusziful/Main/` |
-| Hash / file-structure parsing | `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/` |
-| EXIF / XMP read-write | `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/` |
-| JPA entities | `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/` |
-| DAOs | `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/` (interface + `...DAOImplHib` impl) |
-| DTOs | `src/main/java/org/nyusziful/pictureorganizer/DTO/` |
-| UI controllers / JavaFX | `src/main/java/org/nyusziful/pictureorganizer/UI/` |
+**Barrel / aggregate classes:**
+- `Service/Services.java` aggregates service accessors. Use it when adding a new cross-cutting service.
 
-When adding a new service method on the import pipeline, wire it via `ImportService` rather than teaching callers to call `JPGHash` / `ExifService` directly.
+## Jakarta Persistence Imports
+
+- Project uses `jakarta.persistence.*` (JPA 3.1, Jakarta EE 9+), not `javax.persistence.*`. Do NOT import `javax.persistence` — it will not resolve.
 
 ---
 

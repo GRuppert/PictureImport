@@ -1,222 +1,245 @@
-# Directory Structure
+# Codebase Structure
 
 **Analysis Date:** 2026-04-19
 
-Standard Maven layout. Two parallel top-level Java packages coexist: the newer `org.nyusziful.Main` (the import orchestrator under active refactor per `.claude/HANDOFF.md`) and the legacy `org.nyusziful.pictureorganizer` (JavaFX app + DAL + DTO + full service tree).
-
-## Top-Level Layout
+## Directory Layout
 
 ```
 PictureImport/
-├── .claude/                          # Claude Code session + per-project memory
-│   ├── CLAUDE.md                     # project instructions (shell rules, style)
-│   ├── HANDOFF.md                    # phased refactor handoff notes (Phases 1-4)
-│   └── HASH_DESIGN_MEMO.md           # design memo: sidecar hash format
-├── .planning/                        # GSD planning artifacts (this folder)
-│   └── codebase/                     # codebase map (this file)
-├── .vscode/                          # editor config
-├── .idea/                            # IntelliJ config
-├── pom.xml                           # Maven build, single module
-├── README.md
-├── TODO                              # free-text TODO list
-├── WHATSNOW                          # free-text status notes
-├── *.sql                             # migration / ad-hoc query scripts (root)
-├── DSC08806.jpg.bak                  # legacy fixture copy (should be moved)
-├── ARCHITECTURE_CONTEXT.md           # large legacy architecture notes
+├── pom.xml                    # Maven build descriptor (Java 21, JavaFX 23-ea+22, Hibernate 6.4.4.Final)
+├── README.md                  # Minimal readme
+├── TODO, WHATSNOW             # Informal dev notes
+├── *.sql                      # Loose SQL files for DB exploration/migration (createDB.sql, albums.sql, query.sql, ...)
+├── DSC08806.jpg.bak           # Sample image used for hash/EXIF debugging
 ├── src/
 │   ├── main/
-│   │   ├── java/org/nyusziful/       # production code (two top-level packages — see below)
-│   │   └── resources/                # classpath resources
+│   │   ├── java/
+│   │   │   └── org/nyusziful/pictureorganizer/     # Single root package
+│   │   │       ├── Main/         # JavaFX Application, CommonProperties, PresetUseCases
+│   │   │       ├── UI/           # JavaFX controllers, view models, FX tasks
+│   │   │       │   ├── Contoller/            # (typo preserved) FXML controllers
+│   │   │       │   │   └── Rename/           # Rename-workflow controllers + view-side sets
+│   │   │       │   ├── Elements/             # Reusable FX components (DateRangePicker)
+│   │   │       │   └── Model/                # View models (TableViewMediaFileInstance et al.)
+│   │   │       ├── Service/      # Business logic singletons
+│   │   │       │   ├── Comparison/           # Compare / duplicate / listing controllers & helpers
+│   │   │       │   ├── ExifUtils/            # EXIF read/write (ExifTool + metadata-extractor)
+│   │   │       │   ├── Hash/                 # Custom JPG/TIFF/MP4 hashing + CLI entry points
+│   │   │       │   ├── Rename/               # Rename pipeline + FileNameFactory
+│   │   │       │   └── TimeShift/            # Timeline view + stripe rendering
+│   │   │       ├── DAL/          # Data Access Layer
+│   │   │       │   ├── DAO/                  # DAO interfaces + *ImplHib implementations
+│   │   │       │   └── Entity/               # JPA @Entity classes
+│   │   │       ├── DTO/          # Data transfer objects between Service and UI
+│   │   │       └── Model/        # Plain (non-JPA) domain objects
+│   │   └── resources/
+│   │       ├── META-INF/
+│   │       │   └── persistence.xml           # JPA unit mysql-picture
+│   │       ├── fxml/                         # All JavaFX scene definitions
+│   │       ├── styles/                       # JavaFX CSS (Styles.css, Charts.css)
+│   │       ├── SQL/                          # DB seed/migration scripts shipped in the jar
+│   │       ├── c3p0.properties               # Connection pool config
+│   │       ├── log4j2.xml                    # Logger config
+│   │       ├── old.hibernate.cfg.xml         # Legacy hibernate config (unused)
+│   │       └── fit.jar                       # Bundled Garmin FIT SDK (system-scope dep)
 │   └── test/
-│       ├── java/org/nyusziful/       # tests mirror production packages
-│       └── resources/                # binary media fixtures (LFS-tracked)
-└── target/                           # Maven output (gitignored)
+│       └── java/
+│           └── org/nyusziful/pictureorganizer/
+│               ├── DAL/                      # Entity + service-level tests
+│               └── Service/                  # Service tests by sub-package (Backend, ExifUtils, Hash, Rename)
+├── target/                    # Maven build output (.class, jar-with-dependencies, launch4j exes)
+├── .planning/                 # GSD planning artifacts (this directory)
+├── .idea/, .vscode/           # IDE configs
+└── .git/, .gitignore
 ```
 
-## Java Source Root — `src/main/java/org/nyusziful/`
+## Directory Purposes
 
-Two co-existing top-level packages:
+**`src/main/java/org/nyusziful/pictureorganizer/Main/`:**
+- Purpose: Application bootstrap and global user preferences.
+- Contains: `PictureOrganizer.java` (JavaFX `Application` subclass + `main()`), `CommonProperties.java` (singleton over `java.util.prefs.Preferences`), `PresetUseCases.java`.
+- Key files: `src/main/java/org/nyusziful/pictureorganizer/Main/PictureOrganizer.java`, `src/main/java/org/nyusziful/pictureorganizer/Main/CommonProperties.java`.
 
-### `org.nyusziful.Main` — new import orchestrator (refactor target)
+**`src/main/java/org/nyusziful/pictureorganizer/UI/`:**
+- Purpose: JavaFX presentation layer.
+- Contains: FXML controller classes, view models, custom controls, background-task base classes, `Progress`/`CurrentTask` singletons, UI-side `StaticTools`.
+- Key files: `UI/Contoller/MainController.java`, `UI/Contoller/SummaryController.java`, `UI/Contoller/Rename/MediaFileTableViewController.java`, `UI/ProgressLeakingTask.java`, `UI/Progress.java`, `UI/StaticTools.java`, `UI/Model/TableViewMediaFileInstance.java`, `UI/Model/RenameTableViewMediaFileInstance.java`.
+- Note: the package name is `Contoller` (missing `r`) — preserve when adding files.
 
-```
-org/nyusziful/Main/
-├── FolderWatchService.java           # Watches a directory via java.nio WatchService, emits ENTRY_CREATE events
-├── HashChecker.java                  # Single-method interface (isKnown(hash)) — a dedup lookup port
-└── ImportService.java                # Orchestrates: hash -> dedup -> persist -> write XMP -> history
-```
+**`src/main/java/org/nyusziful/pictureorganizer/Service/`:**
+- Purpose: Domain services. Each entity-family has a singleton `*Service` that coordinates DAOs and wraps them in business operations.
+- Sub-packages:
+  - `Service/Comparison/` — file comparison, duplicates, listing (controllers loaded from `fxml/comparePanel.fxml`, `compareTableView.fxml`).
+  - `Service/ExifUtils/` — `ExifService`, `ExifReadWriteIMR` (metadata-extractor), `ExifReadWriteET` (ExifTool shell).
+  - `Service/Hash/` — custom hashing pipeline (`MediaFileHash`, `JPGHash`, `TIFFHash`, `MP4Hash`, plus CLI mains `HashToFile`, `VerifyHash`).
+  - `Service/Rename/` — renaming pipeline (`RenameService`, `FileNameFactory`, `AnalyzingMediaFile`).
+  - `Service/TimeShift/` — timeline stripes view (`TimeLine`, `Stripes`, `Picture`).
+- Key singletons: `MediaFileInstanceService.java`, `MediaFileVersionService.java`, `MediaFileService.java`, `MediaDirectoryService.java`, `MediaFileGeneralService.java`, `DriveService.java`, `FolderService.java`, `ImageService.java`.
 
-Entry point for the new flow. Still wired only in tests (see `CONCERNS.md` — no production wiring). Driven by `.claude/HANDOFF.md` Phases 1-4.
+**`src/main/java/org/nyusziful/pictureorganizer/DAL/`:**
+- Purpose: Persistence.
+- Contains: `JPAConnection.java` (active bootstrap, selects DEV/TEST/PROD schema), `HibConnection.java` (legacy native Hibernate bootstrap), `DBConnection.java` (legacy raw JDBC).
+- `DAL/DAO/`: One interface (`XxxDAO`) + one Hibernate implementation (`XxxDAOImplHib`) per entity family. Shared base: `CRUDDAO<T>` interface + `CRUDDAOImpHib<T>` abstract implementation. Marker interface `HasID`. Unused legacy local impl: `MediafileDAOImplLocal`.
+- `DAL/Entity/`: JPA `@Entity` classes. `TrackingEntity` is a `@MappedSuperclass`. `m_old.java` is a legacy/abandoned class.
 
-### `org.nyusziful.pictureorganizer` — legacy JavaFX app + full service tree
+**`src/main/java/org/nyusziful/pictureorganizer/DTO/`:**
+- Purpose: Lightweight transport objects between Service and UI; aggregate query results.
+- Contains: `MediafileInstanceDTO`, `Meta`, `ExifDTO`, `ImageDTO`, `FolderDTO`, `ProgressDTO`, the `SummaryDTO` interface and implementations (`DirectorySummaryDTO`, `FolderSummaryDTO`, `FileSummaryDTO`), `DirectoryVersionSummaryDTO`, `VersionDTO`.
 
-```
-org/nyusziful/pictureorganizer/
-├── Main/
-│   ├── PictureOrganizer.java         # JavaFX Application subclass (primary UI entry)
-│   ├── CommonProperties.java
-│   └── PresetUseCases.java           # (scripted / manual batch entry points — heavy System.out.println)
-├── DAL/                              # Data Access Layer (Hibernate / JPA)
-│   ├── DAO/                          # 11 DAO interfaces + Hibernate impls (`*DAOImplHib.java`) + one local (`MediafileDAOImplLocal.java`)
-│   ├── Entity/                       # JPA entities — Drive, Folder, Media, MediaFile, MediaFileVersion, MediaFileInstance; polymorphic JPG/RAW/Video subtypes; TrackingEntity base
-│   ├── DBConnection.java             # Hand-rolled JPA singleton (DBMode.PROD / DBMode.TEST switch)
-│   └── HibConnection.java            # Alternate Hibernate-direct connection
-├── DTO/                              # Data-transfer objects — Meta, ExifDTO, FolderDTO, SummaryDTO family, ProgressDTO, VersionDTO, MediafileInstanceDTO
-├── Model/                            # UI-adjacent domain models (MediaDirectoryInstance, RenameFile)
-├── Service/
-│   ├── Services.java                 # Registry / facade
-│   ├── ImageService.java
-│   ├── MediaFileService.java
-│   ├── MediaFileGeneralService.java
-│   ├── MediaDirectoryService.java
-│   ├── MediaFileInstanceService.java # Canonical read-or-create entry point (readMediaFileInstance)
-│   ├── FolderService.java
-│   ├── DriveService.java             # Shells out `cmd /c vol <letter>:` — Windows-only
-│   ├── Comparison/                   # Duplicate detection + JavaFX compare UI glue
-│   ├── ExifUtils/                    # EXIF/XMP I/O — see below
-│   ├── Hash/                         # Media hashing + JPEG/TIFF/MP4 structural walkers — see below
-│   ├── Rename/                       # File renaming logic (AnalyzingMediaFile, FileNameFactory, RenameService)
-│   └── TimeShift/                    # EXIF timestamp shift tooling (Collector)
-└── UI/                               # JavaFX controllers + elements
-    ├── Contoller/                    # NOTE: typo — should be "Controller"
-    │   ├── MainController.java       # main.fxml controller
-    │   ├── SummaryController.java
-    │   ├── Meta{2,}TableViewController.java
-    │   └── Rename/                   # rename tab controllers + selection models
-    ├── Elements/                     # custom JavaFX controls (DateRangePicker)
-    ├── Model/                        # observable table-view models
-    ├── CurrentTask.java / Progress.java / ProgressLeakingTask.java  # async UI task wiring
-    └── StaticTools.java
-```
+**`src/main/java/org/nyusziful/pictureorganizer/Model/`:**
+- Purpose: Non-JPA domain helpers.
+- Contains: `MediaDirectoryInstance.java` (parses `YYYY-MM-DD - YYYY-MM-DD Label` folder names), `RenameFile.java`.
 
-## Hash Package — `org.nyusziful.pictureorganizer.Service.Hash`
+**`src/main/resources/fxml/`:**
+- Purpose: JavaFX scene graphs. Controller class is set with `fx:controller="org.nyusziful.pictureorganizer..."` inside each file.
+- Files: `main.fxml`, `summary.fxml`, `mediaDirectoryList.fxml`, `folderList.fxml`, `tablePanel.fxml`, `mediaFileTableView.fxml`, `metaTableView.fxml`, `meta2TableView.fxml`, `comparePanel.fxml`, `compareTableView.fxml`, `timeline.fxml`.
 
-The structural core of the project. Two responsibilities coexist:
-1. Media-file digest computation (`MediaFileHash`, `JPGHash`, `MP4Hash`, `TIFFHash`)
-2. Low-level parsers for JPEG / TIFF byte layouts (used by the hashers to mask volatile metadata regions)
+**`src/main/resources/styles/`:**
+- Purpose: JavaFX CSS stylesheets attached to scenes.
+- Files: `Charts.css` (applied globally in `PictureOrganizer.start`), `Styles.css`.
 
-```
-Service/Hash/
-├── Hasher.java                       # interface (MD5 wrapper contract)
-├── MediaFileHash.java                # Public entry: getHash(File) with ConcurrentHashMap<CacheKey, ImageDTO> cache
-├── JPGHash.java                      # Full JPEG structural walk; writes porg:ImageHash, porg:XmpIntegrity, addBackupExif
-├── MP4Hash.java                      # Full-file MD5 (treats MP4 as opaque stream)
-├── TIFFHash.java                     # TIFF IFD walk; currently unsafe on MakerNote recursion — see CONCERNS.md
-├── VerifyHash.java                   # Chain-of-custody verification (out-of-scope for its placement)
-├── BasicFileReader.java              # Endian-aware byte reader
-├── BufferedRandomAccessFile.java     # Buffered RAF wrapper
-├── RandomAccessStream.java / RandomAccessByteStream.java / ReadRange.java
-├── MediaFileStruct.java / MediaFileSegment.java  # base types for file structure parsing
-├── JPEGMediaFileStruct.java / JPEGSegment.java / JPGCursor.java
-├── TIFFMediaFileStruct.java / ImageFileDirectory.java / Ifd.java / IfdTag.java / IfdNames.java / writeIfd.java
-├── ExifSegment.java                  # EXIF APP1 segment parser
-└── XmpAppSegment.java                # (note: appears to live here — XMP APP1 parse/write)
-```
+**`src/main/resources/SQL/`:**
+- Purpose: SQL assets shipped with the jar (schema helpers, seed dumps).
+- Files: `schema.sql`, `Drive20231217.sql`, `EmplyTables20231217.sql`, `VersionCleanUpHelper.sql`, `duplicateSchema.sql`.
 
-## ExifUtils Package — `org.nyusziful.pictureorganizer.Service.ExifUtils`
+**`src/main/resources/META-INF/`:**
+- Purpose: Jakarta Persistence configuration.
+- Key file: `persistence.xml` (unit name `mysql-picture`, provider `org.hibernate.jpa.HibernatePersistenceProvider`, explicit `<class>` list for all entities, `hibernate.hbm2ddl.auto=validate`).
 
-```
-Service/ExifUtils/
-├── ExifService.java                  # Facade — readMeta, addXmpHistoryEvent
-├── ExifReadWriteET.java              # ExifTool-backed read/write (spawns `exiftool.exe`)
-├── ExifReadWriteIMR.java             # Metadata-extractor (drewnoakes) based read path
-├── XmpHistoryWriter.java             # Writes xmpMM:History entries + custom porg:* namespace
-└── MetadataChange.java               # Delta type
-```
+**`src/test/java/org/nyusziful/pictureorganizer/`:**
+- Purpose: JUnit 4 tests.
+- Sub-packages mirror `main`: `DAL/` (entity/service tests), `Service/Backend/`, `Service/ExifUtils/`, `Service/Hash/`, `Service/Rename/`.
+- Key files: `DAL/ExifBlobTest.java`, `DAL/ImageServiceTest.java`, `DAL/MediaDirectoryServiceTest.java`, `Service/ExifUtils/ExifReadWriteTest.java`, `Service/Hash/HashTest.java`, `Service/Hash/JPGHashTest.java`, `Service/Rename/fileRenamerTest.java`, `Service/Rename/mediaDirectoryTest.java`.
 
-## Test Source Root — `src/test/java/org/nyusziful/`
+**`target/`:**
+- Purpose: Maven build output (generated).
+- Contains: compiled classes, `*-jar-with-dependencies.jar`, `hash.exe` / `verify.exe` (launch4j), `classes/fxml/*` copies of FXML.
+- Committed: No.
 
-Mirrors production package layout:
+## Key File Locations
 
-```
-org/nyusziful/
-├── Main/                             # tests for the new import orchestrator
-│   ├── FolderWatchImportTest.java    # watcher + import pipeline integration
-│   └── ImportIntegrationTest.java    # full happy-path import + metadata edit + history amend (currently red)
-└── pictureorganizer/
-    ├── DAL/                          # Hibernate/H2 DAL tests
-    ├── Service/
-    │   ├── Backend/MediaTest.java
-    │   ├── ExifUtils/                # ExifRead{,Write}, XmpHistoryWriterTest
-    │   ├── Hash/                     # HashUnitTest, JPGHashTest, HashTest (parameterized), HashSpeedComparisonTest (benchmark)
-    │   └── Rename/                   # fileRenamerTest / fileVersionTest / mediaDirectoryTest (legacy lowercase names)
-```
+**Entry Points:**
+- `src/main/java/org/nyusziful/pictureorganizer/Main/PictureOrganizer.java` — JavaFX main class (also declared in `pom.xml:18`).
+- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/HashToFile.java` — Hasher CLI (wrapped as `target/hash.exe` by launch4j).
+- `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/VerifyHash.java` — Verifier CLI (`target/verify.exe`).
+- `src/main/resources/fxml/main.fxml` — root FXML loaded at startup.
 
-## Resources — `src/main/resources/`
+**Configuration:**
+- `pom.xml` — Maven coords, dependencies, plugins.
+- `src/main/resources/META-INF/persistence.xml` — JPA unit + MySQL credentials.
+- `src/main/resources/c3p0.properties` — connection pool tuning.
+- `src/main/resources/log4j2.xml` — logging.
+- `.gitignore` — ignores `target/`, IDE files.
 
-```
-src/main/resources/
-├── META-INF/persistence.xml          # JPA persistence units: `mysql-picture` (PROD) + `h2-picture` (TEST)
-├── db/changelog/                     # Liquibase changelogs
-│   ├── db.changelog-master.xml
-│   ├── v1-initial-schema.xml
-│   ├── v2-normalization.xml
-│   └── v3-current-additions.xml
-├── SQL/                              # Ad-hoc SQL (Drive seed, schema, cleanup)
-├── fxml/                             # JavaFX layouts referenced by controllers in UI/Contoller/
-│   ├── main.fxml
-│   ├── comparePanel.fxml / compareTableView.fxml
-│   ├── folderList.fxml / mediaDirectoryList.fxml / mediaFileTableView.fxml
-│   ├── metaTableView.fxml / meta2TableView.fxml
-│   ├── summary.fxml / tablePanel.fxml / timeline.fxml
-├── styles/Styles.css + Charts.css
-├── log4j2.xml                        # logging config
-├── c3p0.properties                   # C3P0 connection-pool tuning
-├── old.hibernate.cfg.xml             # legacy (unused)
-└── fit.jar                           # bundled jar resource
-```
+**Core Logic:**
+- `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/CRUDDAOImpHib.java` — generic CRUD.
+- `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaGeneralDAOImplHib.java` — native-SQL aggregates for the Summary / Version trees.
+- `src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileInstanceService.java` — orchestrates file import/sync/reorg.
+- `src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileGeneralService.java` — facade for directory/version summaries.
+- `src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileVersionService.java` — version-tree mutations.
+- `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/MainController.java` — top-level UI wiring and task launcher.
+- `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java` — Collision tree + Version tree.
 
-## Test Resources — `src/test/resources/`
+**Testing:**
+- `src/test/java/org/nyusziful/pictureorganizer/` — JUnit 4 tests.
+- `pom.xml:40` — `maven-surefire-plugin` configuration.
 
-Real binary media fixtures (Git LFS-tracked):
-- `DSC08806.jpg`, `DSC08806_bak.jpg` — reference JPEG + a copy with the BACKUPID APP1 segment
-- `20160627_183440_GT-I9195I-20160627_173440.jpg` — structurally truncated, used for negative tests
-- `.ARW`, `.dng` (RAW), `.MP4`, `.3GP` (video)
-- Legacy parameterized-test fixtures with the expected hash in the filename
+## Naming Conventions
 
-Loaded via context classloader: `getClass().getClassLoader().getResource(TEST_JPG).getFile()`.
+**Packages:**
+- Root: `org.nyusziful.pictureorganizer`.
+- Sub-packages use PascalCase, not the conventional lowercase (`Main`, `UI`, `Service`, `DAL`, `DTO`, `Model`, `UI.Contoller`, `UI.Model`, `UI.Elements`, `Service.ExifUtils`, `Service.Hash`, `Service.Rename`, `Service.TimeShift`, `Service.Comparison`, `DAL.DAO`, `DAL.Entity`).
+- **Preserve the `Contoller` typo** in `UI.Contoller` — it is spelled that way everywhere including inside `main.fxml`.
 
-## Naming Conventions Observed
+**Files / Classes:**
+- Entities: singular noun, PascalCase (`MediaFile`, `MediaFileVersion`, `MediaFileInstance`, `Folder`, `Drive`). Subtype variants prefix the media kind (`JPGMediaFile`, `RAWMediaFileVersion`, `VideoMediaFileInstance`, `JPGMedia`, `RAWMedia`).
+- DAO interfaces: `<Entity>DAO` (e.g., `MediaFileVersionDAO`). Implementations: `<Entity>DAOImplHib` (e.g., `MediaFileVersionDAOImplHib`). Shared base: `CRUDDAO<T>`, `CRUDDAOImpHib<T>` (note: `Imp`, not `Impl`).
+- Services: `<Entity>Service`, always singleton with `public static <Entity>Service getInstance()`.
+- DTOs: suffix `DTO` (`MediafileInstanceDTO`, `DirectorySummaryDTO`, `FolderSummaryDTO`, `VersionDTO`). Exceptions: `Meta`, `MetaProp`.
+- FXML controllers: suffix `Controller` (`MainController`, `SummaryController`, `MediaFileTableViewController`, `TablePanelController`).
+- Background tasks: inner classes of a controller or standalone classes ending in `Task` (`ReadTask`, `SyncTask`, `ReorganizatorTask`, `RenamingTask`, `ProgressLeakingTask`).
+- Static-helper classes: `StaticTools` — note this name is reused in three packages (`UI`, `Service.Comparison`, `Service.Rename`, `Service.TimeShift`); always import-qualify to disambiguate.
 
-### Classes
-- `PascalCase` throughout production (`ImportService`, `FolderWatchService`, `XmpHistoryWriter`).
-- DAO impls end in `*DAOImplHib` (`MediaFileDAOImplHib`) or `*DAOImplLocal` (`MediafileDAOImplLocal` — note legacy lowercase `f` in `Mediafile`).
-- DTOs end in `*DTO` (`ExifDTO`, `FolderDTO`, `ProgressDTO`, `SummaryDTO`) except `Meta.java`.
-- Services end in `*Service` (`ImportService`, `ExifService`, `MediaFileService`).
-- Entities are bare (`Image`, `Folder`, `MediaFile`, `MediaFileVersion`, `MediaFileInstance`).
-- Polymorphic media subtypes prefix `JPG` / `RAW` / `Video` (`JPGMediaFile`, `RAWMediaFileVersion`, `VideoMediaFileInstance`).
-- Legacy lowercase-first-letter classes exist in tests (`fileRenamerTest`, `fileVersionTest`, `mediaDirectoryTest`) and one entity (`m_old`). Do not replicate.
+**FXML files:** lowerCamelCase (`main.fxml`, `summary.fxml`, `mediaDirectoryList.fxml`, `mediaFileTableView.fxml`, `comparePanel.fxml`). Loaded via `getClass().getResource("/fxml/<name>.fxml")`.
 
-### Packages
-- Single vendor root: `org.nyusziful`.
-- `Main` is used twice as a package name — once as a top-level (`org.nyusziful.Main`), once nested (`org.nyusziful.pictureorganizer.Main`). Confusing but intentional — the top-level `Main` houses the new import orchestrator; the nested `pictureorganizer.Main` houses the JavaFX `Application` subclass.
-- **Typo: `UI/Contoller`** (missing `r`) — reflected in package name and FXML `fx:controller=` references. Renaming cascades into imports and FXML.
+**SQL files:** freeform; resource SQL lives under `src/main/resources/SQL/` and ad-hoc SQL sits at the project root (`query.sql`, `createDB.sql`, `albums.sql`, `duplicates.sql`, etc.).
 
-### Files
-- Test files: `{ClassUnderTest}Test.java` — dominant.
-- Integration tests often sit next to the class under test (Main/) or under a mirrored sub-package (Service/Hash/HashSpeedComparisonTest.java).
-- SQL scripts live both at repo root (*.sql — legacy) and under `src/main/resources/SQL/` — prefer the latter for new scripts.
-- Markdown memos colocated with Claude session state in `.claude/` (HANDOFF.md, HASH_DESIGN_MEMO.md).
+**Methods:** camelCase. Getters follow JavaBean conventions (required for JPA + JavaFX property binding). Boolean getters often use `is*` or `get*` interchangeably.
+
+**Database tables / columns:** snake_case via `@Table(name="media_file_version")` and `@Column(name="date_stored_utc")`. Single-table inheritance uses `@DiscriminatorColumn(name = "file_type")` with values `DEF`, plus `JPG`/`RAW`/`VIDEO` on subclasses.
 
 ## Where to Add New Code
 
-| Intent | Location |
-|--------|----------|
-| New import-pipeline step | `src/main/java/org/nyusziful/Main/` |
-| New media-type hasher | `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/{Format}Hash.java` + test in mirrored path |
-| New XMP field | `XmpHistoryWriter.java` + `JPGHash.java` read/write sites + test in `XmpHistoryWriterTest` |
-| New JPA entity | `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/` + DAO interface + `*DAOImplHib` + Liquibase changelog in `src/main/resources/db/changelog/` |
-| New DTO | `src/main/java/org/nyusziful/pictureorganizer/DTO/` ending in `*DTO` |
-| New JavaFX screen | FXML under `src/main/resources/fxml/` + controller in `UI/Contoller/` (keep the typo for now to avoid cascading rename) |
-| New test fixture | `src/test/resources/` — commit as LFS (check `.gitattributes`) |
-| New ad-hoc SQL | `src/main/resources/SQL/` |
+**New entity + persistence:**
+1. Create `<Name>.java` under `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/` with JPA annotations; extend `TrackingEntity` if you want creator/updater audit columns.
+2. Register it in `src/main/resources/META-INF/persistence.xml` (the unit uses an explicit `<class>` list — classes not listed are invisible to Hibernate).
+3. Create `<Name>DAO.java` (interface extending `CRUDDAO<Name>`) and `<Name>DAOImplHib.java` (`extends CRUDDAOImpHib<Name> implements <Name>DAO`) under `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/`.
+4. Because `hbm2ddl.auto=validate`, ship a corresponding DDL change via the existing SQL scripts (`createDB.sql` or a new file in `src/main/resources/SQL/`).
+
+**New service:**
+- Add `<Name>Service.java` under `src/main/java/org/nyusziful/pictureorganizer/Service/` (or a sub-package if it fits `Comparison` / `ExifUtils` / `Hash` / `Rename` / `TimeShift`).
+- Implement the singleton pattern: private constructor, `private static <Name>Service instance`, `public static <Name>Service getInstance()`.
+- Inject DAO via `new <Name>DAOImplHib()` in the constructor (DAOs are created per-service, not shared).
+
+**New DTO:**
+- Add `<Name>DTO.java` (or a plain object if it's not for the UI boundary) under `src/main/java/org/nyusziful/pictureorganizer/DTO/`.
+- If it participates in a `TreeView` cell, implement `SummaryDTO` so it plays with `SummaryController.SummaryTreeCell`.
+
+**New FXML view + controller:**
+- FXML: add `src/main/resources/fxml/<name>.fxml` with `fx:controller="org.nyusziful.pictureorganizer.UI.Contoller.<Name>Controller"` (mind the `Contoller` typo).
+- Controller: add `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/<Name>Controller.java` implementing `javafx.fxml.Initializable`.
+- Load from another controller with `new FXMLLoader(getClass().getResource("/fxml/<name>.fxml")).load()`.
+
+**New view model:**
+- Put observable-wrapped models under `src/main/java/org/nyusziful/pictureorganizer/UI/Model/`.
+- If it feeds the main media table, implement `TableViewMediaFileInstance`.
+
+**New background task:**
+- Subclass `UI/ProgressLeakingTask<V>` (or `UI/Model/RenamingTask<V>` if it processes a `Collection<File>`).
+- Start it from a controller with `new Thread(task).start()`; bind `progressIndicator.progressProperty()` to `task.progressProperty()` and wrap UI mutations in `Platform.runLater`.
+
+**New CLI executable:**
+- Add the `main` class under `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/` (by existing precedent) or create a new sub-package.
+- Register a `launch4j-maven-plugin` execution block in `pom.xml` mirroring the existing `Hasher-exe` / `Verify-exe` entries (see `pom.xml:64-128`).
+
+**Utility helpers:**
+- File/type helpers belong in `UI/StaticTools.java` (already houses `supportedFileType`, `defaultImportDirectories`, `getDir`, etc.).
+- Service-specific helpers go into the sub-package's own `StaticTools.java`.
+
+**Tests:**
+- Mirror the `main` package under `src/test/java/org/nyusziful/pictureorganizer/...` using JUnit 4.
+- Tests often touch the live DEV database — call `JPAConnection.setMode(JPAConnection.DBMode.DEV)` before exercising DAOs (pattern from `MediaGeneralDAOImplHib.main`).
 
 ## Special Directories
 
-- `.claude/` — Claude Code session memory + the live `HANDOFF.md` that orchestrates the 4-phase refactor. Treat as authoritative session state.
-- `.planning/` — GSD workflow output (this file lives here).
-- `target/` — Maven build output; gitignored.
-- `.idea/`, `.vscode/` — editor configs; partially committed.
-- Repo root scatter — `ARCHITECTURE_CONTEXT.md`, `TODO`, `WHATSNOW`, `DSC08806.jpg.bak`, and the nine `*.sql` files at root are legacy and candidates for relocation (into `docs/`, `src/main/resources/SQL/`, and `src/test/resources/`).
+**`target/`:**
+- Purpose: Maven output (compiled classes, shaded jar, launch4j exes, resource copies).
+- Generated: Yes.
+- Committed: No (covered by `.gitignore`).
+
+**`.planning/`:**
+- Purpose: GSD planning artifacts including `.planning/codebase/` (this mapping output).
+- Generated: Yes (by GSD commands).
+- Committed: Yes (project convention).
+
+**`.idea/`, `.vscode/`:**
+- Purpose: IDE project metadata.
+- Generated: Yes.
+- Committed: `.idea/` is partially committed; see `.gitignore`.
+
+**Project-root SQL files (`query.sql`, `albums.sql`, `createDB.sql`, `duplicates.sql`, `migration_of_media_file.sql`, `non-hashed_duplicates.sql`, `original_names.sql`, `check_migration.sql`, `creating_media_files.sql`):**
+- Purpose: Ad-hoc queries and migration scripts kept outside the jar classpath.
+- Generated: No (hand-written).
+- Committed: Yes.
+
+**`DSC08806.jpg.bak`:**
+- Purpose: Sample image (~3.4 MB) used as fixture for hash / EXIF tests at the project root.
+- Committed: Yes.
+
+**`src/main/resources/fit.jar`:**
+- Purpose: Garmin FIT SDK declared as `system`-scope dependency in `pom.xml:197-202`; packaged with the jar-with-dependencies.
+- Committed: Yes.
+
+---
 
 *Structure analysis: 2026-04-19*
