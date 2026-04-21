@@ -27,6 +27,15 @@ import static org.nyusziful.pictureorganizer.Service.Hash.BasicFileReader.skipBy
 public class MP4Hash implements Hasher {
     private static final Logger LOG = LoggerFactory.getLogger(MP4Hash.class);
 
+    /**
+     * Reads the media-data-only MD5 digest from an MP4/3GP byte buffer and
+     * stores it on {@code imageDTO.mediaHash}.
+     *
+     * <p><strong>I/O cost:</strong> the caller must have loaded the full file
+     * into {@code fileContent}. For video (~GB) this is a hard cost both in
+     * heap and CPU. Prefer the cached {@link MediaFileHash#getHash(File)} over
+     * forcing recomputation.
+     */
     public static void readDigest(byte[] fileContent, ImageDTO imageDTO) throws IOException {
         MessageDigest md5Digest = null;
          try {

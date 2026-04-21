@@ -342,6 +342,16 @@ public class TIFFHash implements Hasher {
     }
 
     //returns the pointer to the main image data bufferedInputStream tiff based files
+    /**
+     * Reads the pixel-only MD5 digest from a TIFF/RAW byte buffer and stores it
+     * on {@code imageDTO.mediaHash}.
+     *
+     * <p><strong>I/O cost:</strong> the caller must have loaded the full file
+     * into {@code fileContent}. This method walks every IFD and, for RAW files,
+     * hashes the pixel matrix — O(filesize) CPU over ~30–100 MB of heap-resident
+     * bytes. Prefer the cached {@link MediaFileHash#getHash(File)} over
+     * forcing recomputation.
+     */
     public static void readDigest(byte[] fileContent, ImageDTO imageDTO) {        MessageDigest md5Digest = null;
         try {
             md5Digest = MessageDigest.getInstance("MD5");

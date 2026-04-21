@@ -66,14 +66,14 @@ public class ExifService {
      * @param file                  target file — {@code .xmp} sidecar or image (JPG etc.)
      * @param ver         agent string, e.g. {@code "PictureOrganizer/2.0"}
      * @param changes               field-level deltas; use {@code _contentHash} synthetic entry at IMPORT/VIDEO_TRIM
-     * @param previousCanonicalHash hash before this write; supply at IMPORT, {@code null} otherwise
+     * @param previousImageHash hash before this write; supply at IMPORT, {@code null} otherwise
      */
     public static void addXmpHistoryEvent(File file,
                                           String ver,
                                           List<MetadataChange> changes,
-                                          String previousCanonicalHash)
+                                          String previousImageHash)
             throws IOException, XMPException {
-        XmpHistoryWriter.addEvent(file, ver, changes, previousCanonicalHash);
+        XmpHistoryWriter.addEvent(file, ver, changes, previousImageHash);
     }
 
     public static void main(String[] args) {

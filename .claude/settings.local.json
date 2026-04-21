@@ -6,7 +6,6 @@
       "Bash(javap *)",
       "Bash(jar *)",
       "Bash(git *)",
-
       "Bash(cat *)",
       "Bash(head *)",
       "Bash(tail *)",
@@ -15,25 +14,23 @@
       "Bash(ls *)",
       "Bash(wc *)",
       "Bash(diff *)",
-
       "Bash(which *)",
       "Bash(cp *)",
-
       "Bash(echo *)",
       "Bash(sed *)",
       "Bash(awk *)",
       "Bash(sort *)",
       "Bash(cut *)",
-
       "Bash(curl *)",
-      "Bash(wget *)"
+      "Bash(wget *)",
+      "Bash(node *)"
+    ],
+    "deny": [
+      "Bash(git push *)"
     ],
     "ask": [
       "Bash(git commit *)",
       "Bash(rm *)"
-    ],
-    "deny": [
-      "Bash(git push *)"
     ]
   }
 }

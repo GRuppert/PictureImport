@@ -45,7 +45,7 @@ import java.util.List;
  *   new MetadataChange("_contentHash", previousContentHash, newContentHash)
  * </pre>
  *
- * <p>{@code previousCanonicalHash}: included as a dedicated field because at IMPORT it is
+ * <p>{@code previousImageHash}: included as a dedicated field because at IMPORT it is
  * the only record of the hash of the completely untouched original file before any tooling ran.
  */
 public class XmpHistoryWriter {
@@ -93,9 +93,9 @@ public class XmpHistoryWriter {
     public static void addEvent(File file,
                                 String ver,
                                 List<MetadataChange> changes,
-                                String previousCanonicalHash) throws IOException, XMPException {
+                                String previousImageHash) throws IOException, XMPException {
         XMPMeta xmpMeta = readOrCreateXmpMeta(file);
-        appendHistoryEntry(xmpMeta, ver, changes, previousCanonicalHash);
+        appendHistoryEntry(xmpMeta, ver, changes, previousImageHash);
         writeXmpToFile(xmpMeta, file);
     }
 
@@ -134,7 +134,7 @@ public class XmpHistoryWriter {
     private static void appendHistoryEntry(XMPMeta xmpMeta,
                                            String ver,
                                            List<MetadataChange> changes,
-                                           String previousCanonicalHash) throws XMPException {
+                                           String previousImageHash) throws XMPException {
         // Append a new ordered-array item (struct) to xmpMM:History
         xmpMeta.appendArrayItem(
                 XMPMM_NS,
@@ -161,9 +161,9 @@ public class XmpHistoryWriter {
             }
         }
 
-        if (previousCanonicalHash != null) {
-            xmpMeta.setStructField(XMPMM_NS, itemPath, PORG_NS, "previousCanonicalHash",
-                    previousCanonicalHash, null);
+        if (previousImageHash != null) {
+            xmpMeta.setStructField(XMPMM_NS, itemPath, PORG_NS, "previousImageHash",
+                    previousImageHash, null);
         }
     }
 

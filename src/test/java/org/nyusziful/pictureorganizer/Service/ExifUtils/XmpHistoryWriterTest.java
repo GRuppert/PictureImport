@@ -90,7 +90,7 @@ public class XmpHistoryWriterTest {
 
 
     @Test
-    public void testAddEventToNewXmpSidecar_previousCanonicalHashReadBack() throws IOException, XMPException {
+    public void testAddEventToNewXmpSidecar_previousImageHashReadBack() throws IOException, XMPException {
         File xmpFile = new File(tmp.getRoot(), "prevhash.xmp");
 
         XmpHistoryWriter.addEvent(xmpFile, "PictureOrganizer/test",
@@ -102,7 +102,7 @@ public class XmpHistoryWriterTest {
         }
         String prevHash = xmpMeta.getStructField(
                 XmpHistoryWriter.XMPMM_NS, "History[1]",
-                XmpHistoryWriter.PORG_NS, "previousCanonicalHash").getValue();
+                XmpHistoryWriter.PORG_NS, "previousImageHash").getValue();
         assertEquals("deadbeef01234567", prevHash);
     }
 

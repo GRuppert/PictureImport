@@ -2,16 +2,37 @@
 
 ## Current state
 
-- Branch: `claude1`. Working tree has uncommitted tranche A/B + the integration
-  test below; commit them in logically-scoped chunks when landing the phases,
-  not in one blob.
+- Branch: `claude1`.
+- **Phase 1 is complete in the working tree but not committed.** All
+  `CanonicalHash → ImageHash` renames done across production and test code,
+  `MediaFileHash.getHash` cache + `forceCalc` overload added, big-I/O javadoc
+  blocks added to `MediaFileHash.getHash`, `JPGHash.readDigest`,
+  `TIFFHash.readDigest`, `MP4Hash.readDigest`. `ImportService.computeCanonicalHash`
+  facade deleted; callers go through `MediaFileHash.getHash` directly.
+  `XmpHistoryWriter`'s `previousCanonicalHash` parameter and the corresponding
+  XMP field are now `previousImageHash`. Commit when ready (one tight commit
+  for the rename + cache + javadoc, per the original "logically-scoped chunks"
+  rule).
 - `src/test/java/org/nyusziful/Main/ImportIntegrationTest.java` exists and is
-  **red at step 3** (`porg:XmpIntegrity must verify right after import`). This
-  is expected — the failure exposes real rot in `ImportService.importFile` and
-  in the integrity-hash design. Phase 3 makes it green; don't chase the
-  symptom before the refactor lands.
+  **red at step 3** (`porg:XmpIntegrity must verify right after import`,
+  currently line 99 — was line 98 before Phase 1 added an import). This is
+  expected — the failure exposes real rot in `ImportService.importFile` and in
+  the integrity-hash design. Phase 3 makes it green; don't chase the symptom
+  before the refactor lands.
 - `mvn -Dtest=FolderWatchImportTest test` is green.
 - `mvn -Dtest=HashUnitTest test` is green (50/50).
+- `mvn -Dtest=XmpHistoryWriterTest test` is green (9/9).
+- **Side-quest test added (uncommitted):**
+  `src/test/java/org/nyusziful/pictureorganizer/Service/Hash/HashSpeedComparisonTest.java`
+  — benchmarks plain-MD5 vs trailer-read vs structure-parse-and-mask. Numbers
+  in `.claude/HASH_DESIGN_MEMO.md`. Developer-eyeball benchmark, no asserts;
+  keep / move / delete is the user's call.
+- **Hash-design sidebar:** `.claude/HASH_DESIGN_MEMO.md` captures a thread on
+  whether to add a trailing `[MAGIC][fullHash]` to files for cheap whole-file
+  integrity. **Decision: deferred — out of scope for this branch.** Keep
+  `XmpIntegrity` as-is for Phase 3 (its scope is the XMP packet, which is a
+  different concern from whole-file integrity). The trailer scheme can land on
+  a separate branch later.
 - User shell prefs: don't chain Bash commands with `&&` or `;`; separate Bash
   calls in parallel. Single-quote Windows paths in bash. Don't commit without
   asking.
@@ -38,13 +59,13 @@ user confirmed as real:
    the call site, and never creates a `MediaFileInstance` at all.
 5. `porg:XmpIntegrity` is stale the instant `importFile` returns — it's
    written before `addXmpHistoryEvent`, which then rewrites the XMP packet.
-   And the *previous* handoff's claim that "integrity covers the `porg:`
-   subtree only" was wrong in two directions:
-     - The code hashes the **whole** serialised XMP packet with only
-       `porg:XmpIntegrity` zeroed (`JPGHash.writeXmpIntegrity` / `verifyXmpIntegrity`).
-     - The user's design intent is **also** that integrity must cover xmpMM:History
-       — history tampering must be detectable. So the whole-packet hash is
-       correct; what's missing is recomputing it after every XMP write.
+   The previous handoff's claim that "integrity covers the `porg:` subtree
+   only" was wrong, and is now resolved: the code hashes the **whole**
+   serialised XMP packet with only `porg:XmpIntegrity` zeroed
+   (`JPGHash.writeXmpIntegrity` / `verifyXmpIntegrity`), and the user's design
+   intent **also** requires history tampering to be detectable. So the
+   whole-packet hash is correct; what's missing is recomputing it after every
+   XMP write. Phase 3 enforces that.
 
 Also: "canonical hash" was a label the previous handoff coined. The user never
 used it. The underlying data is `ImageDTO.mediaHash` produced by
@@ -184,22 +205,32 @@ public static ImageDTO getHash(File file, boolean forceCalc) {
 
 ## Phases
 
-### Phase 1 — rename + cache + javadoc (mechanical, safe)
+### Phase 1 — rename + cache + javadoc (mechanical, safe) — **DONE in working tree, uncommitted**
 
-- Rename `CanonicalHash` → `ImageHash` everywhere:
+- Renamed `CanonicalHash` → `ImageHash` everywhere:
   - `JPGHash.PORG_CANONICAL_HASH` → `PORG_IMAGE_HASH`
   - `JPGHash.readCanonicalHash` / `writeCanonicalHash` / `hasCanonicalHash` →
     `readImageHash` / `writeImageHash` / `hasImageHash`
+  - `ImportService.writeCanonicalHashToFile` / `readCanonicalHashFromFile` →
+    `writeImageHashToFile` / `readImageHashFromFile`
+  - `XmpHistoryWriter` parameter `previousCanonicalHash` (and the XMP field
+    `porg:previousCanonicalHash`) → `previousImageHash`. Same rename applied
+    in `ExifService.addXmpHistoryEvent`'s signature.
   - XMP property `porg:CanonicalHash` → `porg:ImageHash`
-  - Test assertions in `FolderWatchImportTest` and `ImportIntegrationTest`
-    updated accordingly
-- Delete `ImportService.computeCanonicalHash` facade. Callers take
-  `MediaFileHash.getHash(file)` directly.
-- Add `MediaFileHash.getHash(File, boolean forceCalc)` + cache.
-- Add the big-I/O javadoc block to the four entry points listed above.
-- No semantic change. Both existing tests (Folder and Integration) run the
-  same paths; `FolderWatchImportTest` stays green, `ImportIntegrationTest`
-  stays red with the same failure mode.
+  - Test assertions in `FolderWatchImportTest`, `ImportIntegrationTest`, and
+    `XmpHistoryWriterTest` updated accordingly.
+- Deleted `ImportService.computeCanonicalHash` facade. Callers take
+  `MediaFileHash.getHash(file)` directly (tests use `forceCalc=true` where
+  they need a fresh read regardless of cache).
+- Added `MediaFileHash.getHash(File, boolean forceCalc)` + the
+  `ConcurrentHashMap<CacheKey, ImageDTO>` cache. `CacheKey` is `(canonicalPath,
+  lastModified, size)` with `getAbsolutePath` fallback on `IOException`. No
+  LRU bound.
+- Added the big-I/O javadoc block to `MediaFileHash.getHash`,
+  `JPGHash.readDigest`, `TIFFHash.readDigest`, `MP4Hash.readDigest`.
+- No semantic change. Test outcomes match prediction: HashUnitTest 50/50
+  green, FolderWatchImportTest green, XmpHistoryWriterTest 9/9 green,
+  ImportIntegrationTest still red at the same assertion (now line 99).
 
 ### Phase 2 — introduce `XmpStore`, no behaviour change
 
@@ -307,17 +338,24 @@ public MediaFileInstance readMediaFileInstance(File file);    // the persistence
 
 ## Resume procedure
 
-1. Read this file.
-2. `git status` — confirm branch `claude1`, confirm uncommitted tranche A/B
-   state (scan for the files listed in §Current state).
+1. Read this file. Skim `.claude/HASH_DESIGN_MEMO.md` if you need the trailer
+   sidebar context — but it's deferred, so don't act on it.
+2. `git status` — confirm branch `claude1`. Expect the Phase 1 changes plus
+   the new `HashSpeedComparisonTest.java` and `HASH_DESIGN_MEMO.md` to be
+   uncommitted. Ask the user before committing Phase 1.
 3. Land phases in order. After each phase, run:
    - `mvn -Dtest=HashUnitTest test`
    - `mvn -Dtest=FolderWatchImportTest test`
+   - `mvn -Dtest=XmpHistoryWriterTest test`
    - `mvn -Dtest=ImportIntegrationTest test`
-   - Phase 1 & 2: Integration test stays red at the same line (98).
-   - Phase 3: Integration test goes green. Both other tests still green.
-   - Phase 4: rewrite `FolderWatchImportTest` to use `importFile`; all three
-     green.
+   - Phase 1 (already done) & Phase 2: Integration test stays red at the
+     `XmpIntegrity must verify right after import` assertion (~line 99).
+   - Phase 3: Integration test goes green. Other tests still green.
+   - Phase 4: rewrite `FolderWatchImportTest` to use `importFile`; all
+     four green.
 4. Commit each phase separately with a focused message. Do not sweep phases
-   together. Do not commit without asking the user first.
+   together. Do not commit without asking the user first. The
+   `HashSpeedComparisonTest.java` + `HASH_DESIGN_MEMO.md` pair is independent
+   of the refactor — commit (or discard) on its own; don't bundle with a
+   refactor phase.
 5. If a phase uncovers an invariant the user hasn't confirmed, stop and ask.

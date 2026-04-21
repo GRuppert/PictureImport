@@ -102,11 +102,11 @@ public class FolderWatchImportTest {
         assertTrue("Expected NOT_IN_DB status",
                 event.status.contains(FolderWatchService.FileStatus.NOT_IN_DB));
 
-        String canonicalHash = MediaFileHash.getHash(destJpg).mediaHash;
-        assertNotNull("Canonical hash must not be null for a valid JPEG", canonicalHash);
+        String imageHash = MediaFileHash.getHash(destJpg).mediaHash;
+        assertNotNull("Image hash must not be null for a valid JPEG", imageHash);
         assertNotEquals("Source JPEG must be a readable JPEG with media data",
-                MediaFileHash.EMPTYHASH, canonicalHash);
-        assertNull("File should not be in DB yet", dao.getMediafileVersionByFileHash(canonicalHash));
+                MediaFileHash.EMPTYHASH, imageHash);
+        assertNull("File should not be in DB yet", dao.getMediafileVersionByFileHash(imageHash));
 
         // (b) EXIF backup missing
         assertTrue("Expected EXIF_BACKUP_MISSING status",
@@ -114,10 +114,10 @@ public class FolderWatchImportTest {
         File bakFile = new File(destJpg.getPath() + ".bak");
         assertFalse("Backup file must not exist yet", bakFile.exists());
 
-        // (c) Canonical hash not yet embedded
+        // (c) Image hash not yet embedded
         assertTrue("Expected HASH_MISSING status",
                 event.status.contains(FolderWatchService.FileStatus.HASH_MISSING));
-        assertFalse("File must not have embedded hash yet", JPGHash.hasCanonicalHash(destJpg));
+        assertFalse("File must not have embedded hash yet", JPGHash.hasImageHash(destJpg));
 
         // ── 4. Pause the watcher during maintenance ───────────────────────────────
 
@@ -128,11 +128,11 @@ public class FolderWatchImportTest {
 
         ImportService importService = new ImportService();
 
-        // (a) Write history to DB with canonical hash
-        importService.writeHistory(destJpg, canonicalHash);
-        MediaFileVersion record = dao.getMediafileVersionByFileHash(canonicalHash);
+        // (a) Write history to DB with image hash
+        importService.writeHistory(destJpg, imageHash);
+        MediaFileVersion record = dao.getMediafileVersionByFileHash(imageHash);
         assertNotNull("History record must be persisted in DB", record);
-        assertEquals("Persisted hash must match canonical hash", canonicalHash, record.getFilehash());
+        assertEquals("Persisted hash must match image hash", imageHash, record.getFilehash());
 
         // (b) Create EXIF backup
         assertTrue("ExifBackup creation must succeed", importService.createExifBackup(destJpg));
@@ -140,28 +140,28 @@ public class FolderWatchImportTest {
 
         // Capture the file state AFTER the backup step but BEFORE hash embedding.
         // addBackupExif modifies the file in-place, so we take our "before" snapshot here
-        // to verify that writeCanonicalHashToFile adds only the COMMENT segment.
+        // to verify that writeImageHashToFile adds only the COMMENT segment.
         byte[] originalBytes = Files.readAllBytes(destPath);
         JPEGMediaFileStruct originalStruct = JPGHash.scan(destJpg);
 
-        // (c) Write canonical hash to the JPEG file
-        assertTrue("Writing canonical hash must succeed",
-                importService.writeCanonicalHashToFile(destJpg, canonicalHash));
+        // (c) Write image hash to the JPEG file
+        assertTrue("Writing image hash must succeed",
+                importService.writeImageHashToFile(destJpg, imageHash));
 
         // ── 6. Verify file integrity before re-enabling the watcher ───────────────
 
         byte[] modifiedBytes = Files.readAllBytes(destPath);
 
-        // The canonical (media-data) hash must be unchanged — only metadata was modified
-        String hashAfter = importService.computeCanonicalHash(destJpg);
-        assertEquals("Canonical hash must be unchanged after embedding", canonicalHash, hashAfter);
+        // The image (media-data) hash must be unchanged — only metadata was modified
+        String hashAfter = MediaFileHash.getHash(destJpg, /* forceCalc */ true).mediaHash;
+        assertEquals("Image hash must be unchanged after embedding", imageHash, hashAfter);
 
         // The embedded hash must be readable and correct
-        String embeddedHash = importService.readCanonicalHashFromFile(destJpg);
-        assertEquals("Embedded hash must match canonical hash", canonicalHash, embeddedHash);
+        String embeddedHash = importService.readImageHashFromFile(destJpg);
+        assertEquals("Embedded hash must match image hash", imageHash, embeddedHash);
 
         // The only structural difference must be the new XMP APP1 segment
-        assertOnlyXmpAdded(originalBytes, originalStruct, modifiedBytes, destJpg, canonicalHash);
+        assertOnlyXmpAdded(originalBytes, originalStruct, modifiedBytes, destJpg, imageHash);
 
         // Drain any events that might have been queued while we were paused
         assertTrue("No unexpected events should have been delivered while paused",
@@ -188,7 +188,7 @@ public class FolderWatchImportTest {
             JPEGMediaFileStruct originalStruct,
             byte[] modifiedBytes,
             File modifiedFile,
-            String canonicalHash) throws IOException {
+            String imageHash) throws IOException {
 
         // Modified file must be LARGER (new XMP APP1 segment was added)
         assertTrue("Modified file must be larger than original",

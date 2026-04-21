@@ -15,6 +15,7 @@ import org.nyusziful.pictureorganizer.Service.ExifUtils.ExifReadWriteET;
 import org.nyusziful.pictureorganizer.Service.ExifUtils.ExifService;
 import org.nyusziful.pictureorganizer.Service.ExifUtils.MetadataChange;
 import org.nyusziful.pictureorganizer.Service.Hash.JPGHash;
+import org.nyusziful.pictureorganizer.Service.Hash.MediaFileHash;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -31,14 +32,14 @@ import static org.junit.Assert.*;
  * End-to-end happy-path test for {@link ImportService#importFile(File)}:
  *
  * <ol>
- *   <li>Import a fresh JPEG (no hash, no backup) — verify DB row, canonical
+ *   <li>Import a fresh JPEG (no hash, no backup) — verify DB row, image
  *       hash in XMP, XmpIntegrity, EXIF backup, and a single xmpMM:History
  *       IMPORT event were all written.</li>
- *   <li>Edit an EXIF field (Rating) via ExifTool — verify the canonical
+ *   <li>Edit an EXIF field (Rating) via ExifTool — verify the image
  *       (pixel-only) hash is unchanged.</li>
  *   <li>Append a history amendment via {@link ExifService#addXmpHistoryEvent}
  *       — verify history count is now 2 and XmpIntegrity still validates
- *       (integrity covers only the {@code porg:} subtree, not xmpMM:).</li>
+ *       (integrity covers the entire XMP packet including xmpMM:History).</li>
  * </ol>
  *
  * Skipped automatically when ExifTool is not on {@code PATH}.
@@ -80,19 +81,19 @@ public class ImportIntegrationTest {
         File file = dest.toFile();
 
         ImportService importService = new ImportService();
-        String computedHashBefore = importService.computeCanonicalHash(file);
-        assertNotNull("canonical hash must compute", computedHashBefore);
-        assertEquals("canonical hash should be 32 hex chars", 32, computedHashBefore.length());
+        String computedHashBefore = MediaFileHash.getHash(file, /* forceCalc */ true).mediaHash;
+        assertNotNull("image hash must compute", computedHashBefore);
+        assertEquals("image hash should be 32 hex chars", 32, computedHashBefore.length());
 
         // ── 1. Full import orchestrator ──────────────────────────────────────
         assertTrue("importFile must succeed", importService.importFile(file));
 
-        // ── 2. DB + in-file canonical hash agree with the computed value ────
+        // ── 2. DB + in-file image hash agree with the computed value ────────
         MediaFileVersion row = dao.getMediafileVersionByFileHash(computedHashBefore);
         assertNotNull("DB row must exist after import", row);
         assertEquals("DB row hash must match computed", computedHashBefore, row.getFilehash());
-        assertEquals("in-file porg:CanonicalHash must match computed",
-                computedHashBefore, JPGHash.readCanonicalHash(file));
+        assertEquals("in-file porg:ImageHash must match computed",
+                computedHashBefore, JPGHash.readImageHash(file));
 
         // ── 3. Post-import invariants: integrity, backup, history==1 ─────────
         assertTrue("porg:XmpIntegrity must verify right after import",
@@ -109,17 +110,17 @@ public class ImportIntegrationTest {
                 new ArrayList<>(Arrays.asList("-Rating=5", file.getName())),
                 file.getParentFile());
 
-        // ── 5. Canonical (pixel-only) hash must NOT change ───────────────────
-        String computedHashAfterEdit = importService.computeCanonicalHash(file);
-        assertEquals("canonical hash must be pixel-only and stable across EXIF edits",
+        // ── 5. Image (pixel-only) hash must NOT change ───────────────────────
+        String computedHashAfterEdit = MediaFileHash.getHash(file, /* forceCalc */ true).mediaHash;
+        assertEquals("image hash must be pixel-only and stable across EXIF edits",
                 computedHashBefore, computedHashAfterEdit);
 
-        // Sanity: the porg:CanonicalHash embedded in the file should also still
+        // Sanity: the porg:ImageHash embedded in the file should also still
         // be readable and equal to the original. If ExifTool stripped or
         // corrupted the porg: namespace during the -Rating=5 write, this is
         // where we'll find out.
-        assertEquals("embedded porg:CanonicalHash must survive an EXIF-only ExifTool write",
-                computedHashBefore, JPGHash.readCanonicalHash(file));
+        assertEquals("embedded porg:ImageHash must survive an EXIF-only ExifTool write",
+                computedHashBefore, JPGHash.readImageHash(file));
 
         // ── 6. Amend xmpMM:History with the Rating change ────────────────────
         ExifService.addXmpHistoryEvent(file, "2.0",

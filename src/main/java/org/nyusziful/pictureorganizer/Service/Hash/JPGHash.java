@@ -36,7 +36,7 @@ public class JPGHash implements Hasher {
     private static final String BACKUP_EST_ID = "BakEst";
 
     // porg: namespace field names (stored inside the XMP APP1 segment).
-    public static final String PORG_CANONICAL_HASH = "CanonicalHash";
+    public static final String PORG_IMAGE_HASH = "ImageHash";
     public static final String PORG_XMP_INTEGRITY  = "XmpIntegrity";
 
     /** Placeholder used by the zero-before-hash protocol: 11 base64-nopad chars decoding to 8 zero bytes. */
@@ -467,6 +467,17 @@ public class JPGHash implements Hasher {
     }
 
 
+    /**
+     * Reads the media-data-only MD5 digest and EXIF bytes from a JPEG byte buffer
+     * and stores them on {@code imageDTO} ({@link ImageDTO#mediaHash}, {@link
+     * ImageDTO#exif}, {@link ImageDTO#exifHash}, {@link ImageDTO#exifBackup}).
+     *
+     * <p><strong>I/O cost:</strong> the caller is expected to have already loaded
+     * the full file into {@code fileContent}. This method adds another scan-and-
+     * digest pass over the same buffer (O(filesize) CPU). For JPG (~3 MB) this is
+     * cheap; callers of {@link MediaFileHash#getHash(File)} should prefer the
+     * cached variant to avoid redundant full-file reads.
+     */
     public static void readDigest(byte[] fileContent, ImageDTO imageDTO) {
         MessageDigest md5Digest = null;
         try {
@@ -539,51 +550,51 @@ public class JPGHash implements Hasher {
     }
 
     // -------------------------------------------------------------------------
-    // Canonical-hash + XmpIntegrity (XMP APP1 segment, porg: namespace)
+    // ImageHash + XmpIntegrity (XMP APP1 segment, porg: namespace)
     // -------------------------------------------------------------------------
 
     /**
-     * Returns {@code true} if the file already contains a {@code porg:CanonicalHash}
+     * Returns {@code true} if the file already contains a {@code porg:ImageHash}
      * property inside an XMP APP1 segment.
      */
-    public static boolean hasCanonicalHash(File file) {
-        return readCanonicalHash(file) != null;
+    public static boolean hasImageHash(File file) {
+        return readImageHash(file) != null;
     }
 
     /**
-     * Reads {@code porg:CanonicalHash} from the XMP APP1 segment.
+     * Reads {@code porg:ImageHash} from the XMP APP1 segment.
      *
      * @return the 32-char hex hash, or {@code null} if not present / unreadable
      */
-    public static String readCanonicalHash(File file) {
+    public static String readImageHash(File file) {
         try {
-            String b64 = readPorgString(file, PORG_CANONICAL_HASH);
+            String b64 = readPorgString(file, PORG_IMAGE_HASH);
             return b64 == null ? null : base64NoPadToHex(b64);
         } catch (Exception e) {
-            LOG.warn("readCanonicalHash failed for {}: {}", file, e.getMessage());
+            LOG.warn("readImageHash failed for {}: {}", file, e.getMessage());
             return null;
         }
     }
 
     /**
-     * Writes {@code porg:CanonicalHash} (hex input, base64-nopad on disk) into the
+     * Writes {@code porg:ImageHash} (hex input, base64-nopad on disk) into the
      * XMP APP1 segment. Inserts a new XMP APP1 segment after SOI if none exists,
      * or merges into the existing one. All other JPEG bytes are preserved verbatim.
      *
      * @return {@code true} on success
      */
-    public static boolean writeCanonicalHash(File file, String hexHash) {
+    public static boolean writeImageHash(File file, String hexHash) {
         try {
             JPEGMediaFileStruct struct = scan(file);
             JPEGSegment xmpSeg = XmpAppSegment.findXmpApp1(struct);
             String packet = xmpSeg == null ? null : XmpAppSegment.readPacket(file, xmpSeg);
             XMPMeta meta = XmpAppSegment.parseOrCreate(packet);
-            meta.setProperty(XmpAppSegment.PORG_NS, PORG_CANONICAL_HASH, hexToBase64NoPad(hexHash));
+            meta.setProperty(XmpAppSegment.PORG_NS, PORG_IMAGE_HASH, hexToBase64NoPad(hexHash));
             String newPacket = XmpAppSegment.serialize(meta);
             byte[] newSeg = XmpAppSegment.buildApp1Segment(newPacket);
             return XmpAppSegment.rewriteWithXmpSegment(file, struct, xmpSeg, newSeg);
         } catch (Exception e) {
-            LOG.error("writeCanonicalHash failed for {}: {}", file, e.getMessage());
+            LOG.error("writeImageHash failed for {}: {}", file, e.getMessage());
             return false;
         }
     }

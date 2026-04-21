@@ -10,6 +10,7 @@ import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.concurrent.ConcurrentHashMap;
 import org.apache.commons.io.FilenameUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,11 +68,58 @@ public class MediaFileHash {
 //        System.out.println(hash2.hash);
     }
     /**
-     * 
-     * @param file
-     * @return the Hash of the media data in the file for known file types
+     * Cache key: canonical path + mtime + size. Any on-disk mutation changes at
+     * least one of the latter two fields, so a hit implies the result is still
+     * valid for the bytes the caller is about to read.
+     */
+    private record CacheKey(String canonicalPath, long lastModified, long size) {}
+
+    private static final ConcurrentHashMap<CacheKey, ImageDTO> CACHE = new ConcurrentHashMap<>();
+
+    private static CacheKey keyFor(File file) {
+        try {
+            return new CacheKey(file.getCanonicalPath(), file.lastModified(), file.length());
+        } catch (IOException e) {
+            return new CacheKey(file.getAbsolutePath(), file.lastModified(), file.length());
+        }
+    }
+
+    /**
+     * Returns the cached {@link ImageDTO} for {@code file}, or computes and
+     * caches one. Equivalent to {@link #getHash(File, boolean) getHash(file,
+     * false)}.
+     *
+     * <p><strong>I/O cost:</strong> a cache miss reads the entire file
+     * (O(filesize) bytes of I/O and, for files under 2 GB, O(filesize) heap
+     * memory). For JPG ~3 MB this is negligible; for RAW (~30–100 MB) and video
+     * (~GB) it is not. Prefer this cached form over {@link #getHash(File,
+     * boolean)} with {@code forceCalc=true} unless the file is known to have
+     * changed outside the cache's view (which, given the mtime/size key, should
+     * be rare).
      */
     public static ImageDTO getHash(File file) {
+        return getHash(file, false);
+    }
+
+    /**
+     * Returns an {@link ImageDTO} for {@code file}. When {@code forceCalc} is
+     * {@code true} the cache is bypassed for the read but the freshly-computed
+     * result is still written back.
+     *
+     * <p>See {@link #getHash(File)} for the I/O-cost warning.
+     */
+    public static ImageDTO getHash(File file, boolean forceCalc) {
+        CacheKey key = keyFor(file);
+        if (!forceCalc) {
+            ImageDTO hit = CACHE.get(key);
+            if (hit != null) return hit;
+        }
+        ImageDTO dto = compute(file);
+        CACHE.put(key, dto);
+        return dto;
+    }
+
+    private static ImageDTO compute(File file) {
         MessageDigest md5Digest;
         ImageDTO imageDTO = new ImageDTO();
         try {
