@@ -90,40 +90,40 @@ Deferred — tracked here so the Milestone 1 report can cite them explicitly as 
 
 ## Traceability
 
-Filled in by the roadmapper during Step 8 — each v1 requirement maps to exactly one phase.
+Each v1 requirement maps to exactly one phase.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| RPT-01 | — | Pending |
-| RPT-02 | — | Pending |
-| RPT-03 | — | Pending |
-| RPT-04 | — | Pending |
-| RPT-05 | — | Pending |
-| SCOPE-01 | — | Pending |
-| SCOPE-02 | — | Pending |
-| CLS-01 | — | Pending |
-| CLS-02 | — | Pending |
-| CLS-03 | — | Pending |
-| CLS-04 | — | Pending |
-| AUD-01 | — | Pending |
-| AUD-02 | — | Pending |
-| AUD-03 | — | Pending |
-| AUD-04 | — | Pending |
-| AUD-05 | — | Pending |
-| AUD-06 | — | Pending |
-| AUD-07 | — | Pending |
-| AUD-08 | — | Pending |
-| STR-01 | — | Pending |
-| STR-02 | — | Pending |
-| STR-03 | — | Pending |
-| STR-04 | — | Pending |
-| STR-05 | — | Pending |
+| RPT-01 | Phase 1 | Pending |
+| RPT-02 | Phase 2 | Pending |
+| RPT-03 | Phase 1 | Pending |
+| RPT-04 | Phase 2 | Pending |
+| RPT-05 | Phase 1 | Pending |
+| SCOPE-01 | Phase 1 | Pending |
+| SCOPE-02 | Phase 1 | Pending |
+| CLS-01 | Phase 1 | Pending |
+| CLS-02 | Phase 1 | Pending |
+| CLS-03 | Phase 1 | Pending |
+| CLS-04 | Phase 1 | Pending |
+| AUD-01 | Phase 1 | Pending |
+| AUD-02 | Phase 1 | Pending |
+| AUD-03 | Phase 1 | Pending |
+| AUD-04 | Phase 1 | Pending |
+| AUD-05 | Phase 1 | Pending |
+| AUD-06 | Phase 1 | Pending |
+| AUD-07 | Phase 1 | Pending |
+| AUD-08 | Phase 1 | Pending |
+| STR-01 | Phase 2 | Pending |
+| STR-02 | Phase 2 | Pending |
+| STR-03 | Phase 2 | Pending |
+| STR-04 | Phase 2 | Pending |
+| STR-05 | Phase 2 | Pending |
 
 **Coverage:**
 - v1 requirements: 24 total
-- Mapped to phases: 0 (pre-roadmap)
-- Unmapped: 24 (to be resolved in Step 8)
+- Mapped to phases: 24
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-04-23*
-*Last updated: 2026-04-23 after initial definition*
+*Last updated: 2026-04-22 — Traceability populated by roadmap step (24/24 mapped: 17 to Phase 1, 7 to Phase 2)*
