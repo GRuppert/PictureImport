@@ -1,194 +1,118 @@
-# Pitfalls Research
+# Pitfalls — Project Position
 
 **Domain:** Provenance / lineage / bit-rot-detection / baseline-backup for a multi-TB, ~100k-file personal photo+video archive
 **Milestone:** M1 — Baseline-backup gap report (code + strategy only, no data scan)
-**Researched:** 2026-04-22
-**Confidence:** HIGH on well-documented failure modes (EXIF mutability, cloud-sync mtime rewrites, pHash limits, FS-level metadata loss); MEDIUM on specific camera-model byte-determinism claims (noted inline).
-
-This file feeds the gap report's "what to guard against" column. Every entry is specific to this brownfield project — the existing codebase already has JPG/TIFF/MP4 hashing, EXIF read/write, a `MediaFile/MediaFileVersion/MediaFileInstance` tree, and compare/dedup views; many pitfalls below map to places in that code that either already address the pitfall (imperfectly) or will have to when downstream phases land. Cross-references to `.planning/codebase/CONCERNS.md` are called out where the existing concern is load-bearing for this goal.
+**Status (2026-04-24, discussion closed):** This file records the **project's position**, not unreviewed research. Section *Current Project Rules* holds the rules decided during Phase 1 owner review (`D-NN` references resolve to `.planning/phases/01-scaffold-audit/01-CONTEXT.md`). 7 of 14 pitfalls walked (1, 2, 3, 4, 5, 6, 7). Section *Pending Owner Review* holds the remaining 7 (8–14) — **advisory heuristics only, NOT project rules**: the planner, researcher, and Phase 2 Strategy agent must not cite them as guards in REPORT.md under STR-04. Where a pending concern overlaps something already in `.planning/codebase/CONCERNS.md`, cite CONCERNS.md directly in the relevant audit subsection; otherwise flag as an Open Question.
 
 ---
 
-## Critical Pitfalls
+## Current Project Rules
 
-### Pitfall 1: `MessageDigest.getInstance("MD5")` over the whole file as "the" original identity
+Positive statements of what the project believes about hashing identity, classification, lineage, and EXIF handling. Decided during Phase 1 owner review (2026-04-23 → 2026-04-24).
 
-**What goes wrong:**
-Treating `MD5(bytes-of-file)` as the canonical identity of an "Original" breaks the moment anything touches the file. Two byte-identical camera outputs produce the same whole-file MD5 only until the first of these happens:
-- Any EXIF writer (Lightroom "Save Metadata to File", ExifTool, Apple Photos edit-in-place, `ExifReadWriteET` / `ExifReadWriteIMR` in this very codebase) rewrites an APP1 segment and the file hash changes even though the pixel payload is byte-identical.
-- An XMP sidecar writer that instead writes into an inline XMP APP1 segment (Adobe tooling does both, depending on setting) — same effect.
-- A "metadata strip" operation (common on social-media uploads, some phone backup tools) removes EXIF entirely; pixels are untouched; file hash is now different and `size` is smaller.
-- A re-encoder that preserves visual quality (WhatsApp, Messenger, Telegram, iMessage fallback when HEIC → JPEG, Facebook) — this time even `mediaHash` (JPEG scan-only MD5) changes.
+### Hashing identity
 
-The existing code already knows this — `JPGHash.readDigest` splits into `mediaHash` (MD5 over the SOS..EOI scan segments only, skipping APP segments) and `exifHash` (MD5 over the EXIF APP1 bytes), and `TIFFHash.readDigest` hashes only the pixel matrix reached through the IFD pointers. The pitfall is **losing this discipline at the DB/report layer** — e.g. reporting "file byte-equal across drives" when what was actually compared was only `mediaHash`, or the other way around.
+Three hashes, **distributed** across the existing schema. No single column carries combined identity.
 
-**Why it happens:**
-"Hash" is a one-word concept in most people's heads; the codebase correctly splits it into three (file, media, exif) but the version-tree model (`MediaFileVersion.filehash` column) uses a single string, and `MediaFileVersion.equals` compares `filehash + size` — which is whichever hash the creation path filled in. A sloppy import or a mixed-source dataset produces versions that look comparable but aren't.
+- `fullHash` → `MediaFileVersion.filehash` — whole-file MD5. A new `fullHash` means a new version.
+- `mediaHash` → `Image.odid` (reached via `MediaFileVersion → Media → Image`; unique on `(odid, type)`) — pixel/payload MD5. Stable across pure metadata rewrites; the signal for "same pixels, different metadata".
+- `exifHash` — computable from `Image.orig_exif` (raw EXIF blob already stored as `byte[]`), **not currently persisted**. Real gap. AUD-01 flags this as **Missing**; Phase 2 closure = add a persistence column and populate from the existing blob.
 
-**How to avoid:**
-- Gap report must call out explicitly: "Original = byte-identical" is a whole-file MD5 claim; `mediaHash` (pixel-only) is the weaker but more durable identity; `exifHash` is the separable provenance identity. A file is Original only when all three match a known-pristine reference, OR the file carries verifiable in-band proof (the `porg:ImageHash` XMP field that `JPGHash.writeImageHash` already implements).
-- In DB terms: the report should flag that `MediaFileVersion.filehash` is ambiguous today and downstream phases need at minimum (`mediaHash`, `exifHash`, `fileSize`, optional `fileHash`) as the version identity — not a single string.
-- Never use file-level MD5 alone to claim "byte-identical to camera" — there are real, benign reasons two camera-identical files differ at file level (see Pitfall 2).
+Import / rehash code paths must write each hash to its own slot; `MediaFileVersion.equals` and dedup paths must respect the distributed identity. *(D-01, D-02)*
 
-**Warning signs:**
-- Two `MediaFileInstance`s of the same `MediaFileVersion` report different file sizes — the filehash is lying about *what* it hashed.
-- Any code path that reads `mediaHash` and writes it into a column named `filehash` (or vice versa) — search for `filehash`/`mediaHash`/`exifHash` cross-assignments.
-- `MediaFileVersion.equals` collisions for `id == -1` (already flagged in CONCERNS.md — broken files with same length short-circuit to equal).
+**Sealed questions:**
+- *"Should the schema collapse the three hashes into a single column?"* → No. The three hashes live on different entities by design.
+- *"Should `MediaFileVersion.filehash` carry the combined identity?"* → No. `filehash` is `fullHash` only; `mediaHash` is `Image.odid`; `exifHash` needs a new persistence column.
 
-**Phase to address:** Hashing / Lineage / Classification — the gap report should recommend Phase 2 formalise the three-hash identity and backfill.
+### Classification — Original
 
----
+**Original = native device output**, byte-identical to what the capturing device wrote. "Device" includes scanners. *(D-03)*
 
-### Pitfall 2: Treating benign camera-side non-determinism as corruption
+- **Multi-media-in-one-file containers** (iPhone Live Photo HEIC+MOV paired container, Lumia / Sony burst sequences where several Media live in one container file): one physical file = one Original; every Media row inside inherits Original. *(D-04)*
+- **Independent physical files from one capture event:**
+  - Both native device output → both Original (e.g., separate video + photo from a paired capture, both camera-written).
+  - HDR stacked from SDR captures → HDR is Descendent, the SDR captures are Originals.
+  - Sensor-native HDR + compatibility SDR → HDR is Original, SDR is Descendent (compatibility / downconversion layer).
+  - General rule: **derived / compatibility / synthesized layer = Descendent**, even when the camera wrote both in the same session. *(D-05)*
+- **Scans:** each physical scan is its own Original capture event (device = the scanner). Two scans of the same print produce different pixel data (alignment, scanner noise) and are **two separate Originals**, not duplicates and not siblings of one MediaFile. `DateTimeOriginal` may be blank or manual-entry for scans; `DateTimeDigitized` = scan instant. *(D-06)*
 
-**What goes wrong:**
-A small but real class of files are not byte-deterministic *out of the camera*. Two untouched copies of "the same shot" can differ at file level, even at `mediaHash` level, for reasons that have nothing to do with bit-rot or editing. Concrete cases:
-- **In-camera HDR / multi-shot blending** (Sony α with DRO/HDR bracketing, Nikon Active D-Lighting HDR mode, Pixel Night Sight, iPhone Smart HDR). The JPEG that lands on the card is the result of an algorithmic merge of multiple exposures; the encode includes metadata about timestamps/milliseconds of each component shot that the camera firmware writes to APP segments. MEDIUM confidence that the JPEG entropy stream itself is non-deterministic across identical scenes on some firmwares — HIGH confidence that the APP1/APP11 metadata is.
-- **JPEG entropy coding is not mandated to be bit-deterministic** — the JPEG spec allows freedom in entropy-coded segment arrangement, so two "re-saves at quality 100" can differ. This is why saving an image twice through ImageMagick with identical settings can produce different bytes.
-- **iPhone Live Photos** are a *pair* of files (HEIC + MOV) sharing an asset identifier. Exporting from iCloud Photos / the Photos app can re-encode depending on the sharing path: AirDrop between Apple devices preserves HEIC+MOV; AirDrop to non-Apple, email, or "Most Compatible" setting re-encodes to JPEG+H.264 with different bytes; iCloud "Optimize iPhone Storage" downloads a *fresh encode* of a lower-res JPEG that is **not** the original bytes and **not** tagged as a derivative in any EXIF field.
-- **Android camera apps** that support "save original + processed" write both — the processed has identical `DateTimeOriginal` but different pixels.
-- **Garmin/GoPro FIT-tagged videos** (Garmin FIT SDK is bundled as `fit.jar` in this project) carry telemetry atoms whose byte layout depends on which firmware wrote them; two cards of the same trip can produce different MP4 bytes for the same camera.
+**Sealed questions:**
+- *"Should there be a 'non-deterministic encoder' classification bin?"* → No. Every distinct file is just a file, classified by the native-vs-derived test.
+- *"Should Live Photos force HEIC+MOV as a required pair-unit of classification?"* → No. Container intact = one Original. Sharing path split the pair into two files = each classified on its own merits.
+- *"Should the M1 report list the cameras and tools in the user's library as an input to classification logic?"* → No. A device-class inventory is a v2 `DATA-02` open question (captured by STR-05) for the data-state audit; it is not a classification input.
 
-**Why it happens:**
-"Camera writes file; file is deterministic" is a reasonable prior that happens to be wrong for ~5-15 % of a modern personal library (rough estimate — varies wildly with phone/camera mix). A system that treats non-identical bytes as "corrupted / needs classification" will false-positive heavily on anything iPhone-sourced or HDR-sourced.
+### Classification — Lineage
 
-**How to avoid:**
-- The gap report must list the cameras and tools that produce the user's library and explicitly say which ones can be expected to produce byte-deterministic output (dedicated Sony/Nikon/Canon non-HDR modes, RAW files always deterministic at payload level) vs. which cannot (iPhone Live Photos, in-camera HDR JPEGs, re-exports from iCloud, WhatsApp/Messenger uploads). This list becomes an input to the classification logic.
-- For non-deterministic-source files, "Original" is reachable only through the *pixel* hash (`mediaHash`) plus EXIF evidence (camera make/model, serial, `DateTimeOriginal`, `SubSecTimeOriginal`) — not through file-level MD5.
-- Reserve "Original" classification for files whose byte-identity OR pixel-identity is reproducibly stable across independent copies of the same capture event; for iPhone Live Photos in particular, the HEIC+MOV *pair* is the unit — classifying one without the other is a partial answer.
+- **Multiple Leaves per MediaFile are normal and allowed.** Report wording: **Leaf(s)** ideally known (plural). Middle ancestry may remain undecided. `Unknown` is a persistent state, never auto-collapsed into Original/Descendent under pressure. *(D-07, CLS-04)*
+- **No DAG, no merge-from-both-branches operation.** Merging two diverged leaves = edit one leaf, producing a new child leaf that carries fields copied from the other branch. Standard strict parent-child. *(D-08)*
+- **Legitimate post-capture edits** (DST correction, multi-camera clock sync, GPS-time calibration, intentional metadata touch-up) produce Descendent versions by the strict byte-identity rule. The wrong-time Original is preserved; the user picks whichever leaf to work from. *(D-09)*
+- **Future filewatcher (`GOV-01`, deferred):** after the baseline, filesystem-change detection writes a new version automatically; parent = prior version at that location. Still strict parent-child; no DAG. M1 workflow uses manual Set-as-Parent — file-level `FileSummaryDTO` handlers are the known M1-scope UX gap (`SummaryController.java:226-233`).
 
-**Warning signs:**
-- A single logical shot produces more than one `MediaFileVersion` row from the import scan, all with the same `DateTimeOriginal` down to the second, same camera model, same `ImageWidth`×`ImageHeight` — likely same capture, non-deterministic encoder. False-positive risk if auto-classified as "Descendent".
-- `mediaHash` matches across versions but `filehash` differs — this is the normal case for "metadata rewritten, pixels intact", **not** for non-deterministic camera output. The distinction matters for the gap-report recommendation.
+**Sealed questions:**
+- *"Should the M1 report recommend a pre-dedup divergence report to resolve diverged backups?"* → No. Multi-leaf is normal; dedup operates on byte-verified independent-drive instances, not on resolving metadata forks.
+- *"Should the schema record what was in each version's sidecar/XMP/EXIF at classification time, to enable later metadata merging?"* → `Image.orig_exif` already stores the raw EXIF blob; that is the record. No additional structural change for this purpose.
+- *"Should `isInvalid` or a DAG relationship combine two diverged edits?"* → No. Editing a leaf produces a new child leaf.
 
-**Phase to address:** Classification / Lineage — the report should recommend `mediaHash`-first identity for the deterministic-pixels case, and a side-channel "capture signature" (camera + serial + full timestamp + dimensions) for the non-deterministic-encode case.
+### EXIF / timestamp treatment
 
----
+`DateTimeOriginal` is a **hint for finding** the Original, not ground truth. A rewritten capture-timestamp field is a strong Descendent signal — **byte-identity is the classification test**, not timestamp coherence across fields. *(D-10)*
 
-### Pitfall 3: "Merge from two forks of the same original" after years of divergent backups
+AUD-02 scope:
+- Enumerate which EXIF fields `ExifReadWriteIMR` / `ExifReadWriteET` **write back** — especially capture-timestamp fields (`DateTimeOriginal`, `CreateDate`, `SubSecTimeOriginal`). Any such write is a codebase-caused originality-loss candidate and cross-lists to the AUD-05 classification-time writer-freeze set.
+- Split read fields into **trusted** (camera make / model / serial, `ImageNumber`, `GPSDateStamp` when present) and **likely-rewritten** (`DateTimeOriginal`, `ModifyDate`, filesystem `mtime`) for Descendent-detection signal design.
 
-**What goes wrong:**
-The target library has multiple partial backups that diverged years ago. Drive A has `IMG_1234.JPG` with EXIF title "Barcelona 2015"; Drive B has `IMG_1234.JPG` with XMP rating 4 stars and a crop; Drive C has the same file untouched. The naive version tree treats these as three versions of one `MediaFile` and a human picks one — but the **information** is split: picking any single version loses what's unique to the others.
+**Sealed questions:**
+- *"Should the classifier cross-validate `DateTimeOriginal` against GPS-timestamp / `SubSecTimeOriginal` / MakerNote timestamps to recover the real capture moment?"* → No. Over-engineering for this project; byte-identity is the test.
+- *"Should `DateTimeOriginal` + `mtime` + folder-name disagreement flag a file as Unknown?"* → No. Classification is by byte-identity, not by timestamp-field agreement.
 
-Existing code path: `SummaryController` "Collision tree" highlights exactly this (two+ non-merged versions in the same `MediaDirectory`), and `FolderSummaryDTO.compareWith` surfaces MATCH/DISTINCT/MIX. But there is no "merge metadata from both branches" operation — only "pick one as Original / Parent / Invalid".
+### Classification — Invalid / fault finding
 
-**Why it happens:**
-Version trees are naturally tree-shaped; merges are DAGs. Once a library has been forked by a backup and both forks received independent edits, a pure parent/child linkage can't represent "both metadata sets are canonical, please combine". The `isInvalid` flag is a too-blunt tool here — marking the 4-star version invalid loses the star.
+`Invalid` is **not** a version-tree dead-end and **not** a taxonomy split. It is a **persisted fault finding** that:
+- Saves the cost of re-hashing / re-parsing — >90% of the library is intact; narrow the manual-decision queue by keeping findings on the row.
+- Makes faults visible so human attention goes where it belongs.
+- **Propagates through lineage** so the user can trace corruption through already-built edit chains and find byte-healthy instances on other drives for rehoming.
 
-**How to avoid:**
-- Gap report should name this failure mode explicitly and recommend: before any dedup/delete phase, run a **pre-dedup divergence report** that lists every `MediaFile` whose versions have non-overlapping EXIF/XMP fields (as opposed to just divergent pixel content). These need human merge, not auto-resolution.
-- The "Leaf" classification target is misleading for divergent forks — there isn't one leaf, there are two, and the user must either accept losing one fork's edits or produce a new combined version.
-- DB-schema recommendation: record *what was in each version's sidecar/XMP/EXIF* at classification time, not just the hash — so that a later merge can pull the fields back.
+**Descendents of Invalid versions are expected and allowed.** The common scenario is discovering the fault *after* edits were made on the corrupted file (bit-rot or a metadata strip that wasn't visually striking). The flag enables rehoming, not tree pruning. *(D-17)*
 
-**Warning signs:**
-- `FolderSummaryDTO.compareWith` returns `MIX` (some versions match, some don't) across two+ folders repeatedly for the same date range.
-- The Collision tree has many entries where "Set as original" would be equally defensible for either candidate — that's the sign of a diverged merge, not an unambiguous lineage.
+**Persistence shape** *(D-18)*:
+- `MediaFileVersion.invalid` — existing boolean.
+- `invalid_reason` — enum: `stripped / damaged / truncated / manual / other`. Detection-source captured, not a separate classification bin. **Missing today** — AUD-03 Missing finding; closure = add column + `schema.sql` migration.
+- `invalid_note` — TEXT, optional free-text for specifics (e.g., "MakerNote crash at offset 0x1F2A4", "bit-rot visible on render"). **Missing today** — AUD-03 Missing finding.
 
-**Phase to address:** Lineage / Classification — gap report must flag this *before* any dedup phase; dedup with unresolved forks is irreversible data loss.
+**Audit trail** *(D-19)*: `TrackingEntity`'s `upddate` / `updater` on the row is sufficient. No append-only `classification_decision` table. A later correction overwrites the prior finding on the row.
 
----
+**Baseline inclusion rule** *(D-20)*:
+- If a byte-healthy non-Invalid alternative exists anywhere in the MediaFile lineage across any drive, the Invalid version is **excluded** from the baseline.
+- If no healthy alternative exists, the Invalid version **is included** in the baseline with its flag intact — principle: **avoid data loss ("no deprecation")**.
+- Reclassification Valid → Invalid on a file that was in a prior baseline triggers exclusion-or-rehoming on the next baseline cut. The healthy-alternative search is a baseline precondition (feeds EXEC-05 two-phase independent-drive verification).
 
-### Pitfall 4: Trusting `DateTimeOriginal` as ground truth
+**Sealed questions:**
+- *"Should `Invalid` be a version-tree dead-end that `setParent` refuses to traverse?"* → No. Descendents of Invalid are expected; they are exactly the lineage the flag helps trace for rehoming.
+- *"Should every flip of the invalid flag be persisted in an append-only audit table?"* → No. `TrackingEntity` last-setter + timestamp is sufficient.
+- *"Should the three failure modes (stripped / damaged / truncated) be separate classification bins?"* → No. They are detection sources for one flag; the `invalid_reason` enum captures the source.
+- *"Should `Invalid` files always be excluded from the baseline?"* → No. Excluded only when a healthy alternative exists; included (flagged) when they are the only surviving copy. Principle: no data loss.
+- *"Should the existing `checkIntegrity` be extended to exhaustively split damage types upfront?"* → No. Detection is opportunistic as files pass through the pipeline; the flag preserves the finding. (The MakerNote crash in `TIFFHash.java:224-237` is a separate concern — a code defect that produces false-Invalids on legitimate RAWs, retained as an AUD-08 finding, not a taxonomy question.)
 
-**What goes wrong:**
-`DateTimeOriginal`, `DateTimeDigitized`, `CreateDate`, and filesystem `mtime`/`ctime` are all writable by everything downstream of the camera, and they routinely disagree:
-- Lightroom's "Edit Capture Time" writes `DateTimeOriginal` back (when "Save Metadata to File" is enabled); the EXIF is no longer what the camera wrote.
-- Photoshop "Save As" updates `ModifyDate` but may leave `DateTimeOriginal` intact — *or* may clear it depending on the "Preserve Metadata" setting chosen on export.
-- Apple Photos on macOS can rewrite `DateTimeOriginal` when the user uses "Adjust Date and Time" — the original is gone unless the user kept an unmodified duplicate.
-- Picasa historically wrote its own timestamp fields without clearing EXIF ones — the file carries two inconsistent dates.
-- Scans (flatbed, phone camera of a print) often have `DateTimeOriginal = scan date` and `DateTimeDigitized = scan date` — both lie about the real capture.
-- Filesystem `mtime` is rewritten by any copy operation on FAT32/exFAT (seconds precision), by most cloud-sync tools (OneDrive, Google Drive, Dropbox have all been documented changing mtime on upload), and by Windows `robocopy /MIR` under some flag combinations.
-- Time-zone is not stored alongside `DateTimeOriginal` unless `OffsetTimeOriginal` is present — that tag arrived in EXIF 2.31 (2016), so anything from older cameras has bare-local-time strings with unknown offset.
+### Baseline durability / provenance storage
 
-**Why it happens:**
-EXIF timestamps look authoritative (they're tagged "Original") but the spec only says what they *should* contain; it doesn't make them immutable. Most personal libraries have been through at least one tool that rewrote timestamps benevolently.
+DB-only provenance is a **known baseline-durability risk**. If the MySQL DB is lost, the baseline loses not just hash values but also classification state, Invalid flags (and their `invalid_reason` / `invalid_note`), lineage parent links, and `TrackingEntity` audit fields. Everything that makes rehoming possible (D-17..D-20) also depends on DB survival. *(D-24)*
 
-**How to avoid:**
-- Treat `DateTimeOriginal` as a strong hint, not ground truth. Cross-validate against: GPS-timestamp (`GPSDateStamp`/`GPSTimeStamp` in UTC — harder to accidentally overwrite), `SubSecTimeOriginal`, camera-serial + sequence number (`ImageNumber` on some bodies) for ordering within a session, MakerNote-embedded timestamps.
-- The gap report should enumerate *which* fields the existing code reads and writes and classify each as "trusted" vs "likely-rewritten". Specifically: does `ExifReadWriteIMR`/`ExifReadWriteET` write `DateTimeOriginal` back? If yes, the codebase itself is a candidate cause of rewrites.
-- For the "Unknown" classification: if `DateTimeOriginal` and `mtime` and the `YYYY-MM-DD` folder name disagree by more than a day, flag as Unknown, not auto-classify.
+**Closure is out of M1 scope.** In-band `porg:ImageHash` writeback is `EXEC-04`; the whole self-governance family (`GOV-01` folder-watcher, `GOV-02` EXIF-back-into-file, `GOV-03` post-EOI MD5 trailer) is explicitly deferred per PROJECT.md / REQUIREMENTS.md. The M1 gap report **names the risk** and **does not recommend remediation action**.
 
-**Warning signs:**
-- `DateTimeOriginal == DateTimeDigitized == ModifyDate` exactly — this is either an untouched original (good) or a file that was re-saved and all three were rewritten together (bad). Indistinguishable without another signal.
-- `DateTimeOriginal` in the year 1970/2000/2036 — classic defaults after battery drain or firmware reset.
-- Bulk of files show `mtime` within a single minute of each other but `DateTimeOriginal` spanning years — this is a copy operation, not a capture event. `mtime` is worthless here.
+Code context: `JPGHash.writeImageHash` / `JPGHash.writeXmpIntegrity` / `JPGHash.hasImageHash` exist in `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java` but are unreachable from any UI or import path. REPORT.md notes this as a **latent affordance for future `GOV-02`**, not an M1 action item. *(D-25)*
 
-**Phase to address:** Classification / Data-scanning — affects every rule that uses dates to group or de-collide files.
+STR-05 open question (to list explicitly in REPORT.md): *does any pre-M1 backup exist that could serve as an independent provenance reference in the event of DB loss during or after baseline?*
+
+**Sealed questions:**
+- *"Should M1 wire `writeImageHash` into the baseline phase to write in-band provenance during classification?"* → No. `EXEC-04` / `GOV-02` is explicitly deferred per PROJECT.md; the baseline execution is itself post-M1.
+- *"Should the M1 report recommend sidecar manifests for RAW/MP4 provenance?"* → No. `GOV-02` design question, not M1 scope. Report notes it as a future design choice, not a recommendation.
+- *"Should baseline trust require file-level provenance proof before a baseline can be considered 'taken'?"* → No for M1. The report notes that post-baseline trust is strengthened by in-band proof; that is a `GOV-*` Strategy item, not a baseline precondition.
 
 ---
 
-### Pitfall 5: DB-only hash storage is a single point of failure
+## Pending Owner Review
 
-**What goes wrong:**
-If the canonical provenance evidence lives only in the MySQL DB (`MediaFileVersion.filehash`, etc.) and the DB is lost, corrupted, or gets out of sync with the filesystem, the baseline backup becomes *untrustable* — every file is now "Unknown" because the evidence that it was once classified is gone. The inverse — storing *only* in the file with no central index — means no cross-drive queries, no collision detection, and every scan re-derives everything.
-
-This is a named future-vision concern in PROJECT.md ("file-level self-governance — writing EXIF back into the JPG, appending full MD5 after the JPEG EOI marker — future milestone"). The pitfall is **shipping the baseline while this future work is still future** — the resulting baseline depends on DB durability for its trustworthiness.
-
-**Why it happens:**
-The DB is easier to query; writing back to files is slow, risky (see Pitfall 8), and requires format-specific plumbing. The codebase already has partial infrastructure — `JPGHash.writeImageHash` writes `porg:ImageHash` into an XMP APP1 segment, `JPGHash.writeXmpIntegrity` adds a tamper-detection hash over the `porg:` subtree — but no workflow calls them on import.
-
-**How to avoid:**
-- Gap report must explicitly rate the baseline's durability: DB-only = single point of failure; DB + file-level = two-layer provenance. Recommend that the baseline phase includes writing `porg:ImageHash` (already implemented!) into every Original-classified file, so the classification survives DB loss.
-- For formats where in-band writing is lossy or risky (RAW, MP4), fall back to a *sidecar* manifest (one `<filename>.prov.xml` or a per-directory `.provenance.json`) that carries the same info. Losing the DB + losing sidecars is the failure mode, which is much less likely than losing just the DB.
-- For MP4, Garmin FIT, and other containers where rewriting headers changes bytes (and therefore invalidates any file-level hash), the sidecar approach is the only safe option.
-
-**Warning signs:**
-- The gap report lists a baseline-ready state and the only system that can reconstruct the classification is `mysqldump`.
-- `JPGHash.writeImageHash` / `writeXmpIntegrity` / `hasImageHash` exist in code but are unreachable from any UI action.
-
-**Phase to address:** Baseline / Self-governance — gap report should explicitly recommend calling `writeImageHash` on every file classified as Original as a deliverable of the baseline phase, not a future milestone. The code is already there; it's a wiring job.
-
----
-
-### Pitfall 6: "Broken" conflates three very different things
-
-**What goes wrong:**
-A file can be "broken" in at least three distinct ways that this system must distinguish:
-1. **Stripped metadata** (EXIF removed by a social-media export, WhatsApp, "Save for Web"): pixels intact, EXIF gone. Not corruption — an intentional transform. Descendent-legal.
-2. **Damaged metadata** (byte flip inside the APP1 segment, truncated XMP packet, mis-terminated IFD chain): parsers will throw, but the JPEG scan segments may still decode. Corruption — should be Invalid.
-3. **Truncated file** (interrupted copy, missing EOI marker, partial download): decoders may or may not render, hash is different from any reference, size is wrong. Corruption — should be Invalid.
-
-A single "isValid" flag can't represent these. The existing `checkIntegrity` in `JPGHash` (`src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java:88-105`) checks only that segment addresses and lengths add up to file length — it will return `true` for case (1), `false` for case (3), and *either* for case (2) depending on which segment was hit.
-
-**Why it happens:**
-"Broken" is a one-bit signal; the taxonomy needs more bits. The PROJECT.md classification (Original / Descendent / Invalid-or-ignore / Unknown) implicitly groups (2) and (3) under Invalid, but needs to route (1) to Descendent-or-Unknown, not Invalid.
-
-**How to avoid:**
-- Gap report should define the three sub-cases above as separate detection rules and point out that the existing `checkIntegrity` is insufficient — it needs to be supplemented by: (a) an EXIF-parseability check (separate from integrity), (b) a scan-decode check (actually render the JPEG — catches corrupted DCT data that doesn't break the APP structure), (c) a "has EXIF at all" check (the Descendent marker for stripped-metadata files).
-- For TIFF/RAW: the existing `TIFFHash.readIFDirectory` returns `false` on broken sub-IFDs but adds a warning message — this warning needs to become a first-class signal on the `MediaFileVersion`, not a log line.
-- The MakerNote TODO in `TIFFHash.java:224-225` ("kills it") is a direct instance of this pitfall: certain MakerNote tag IDs crash the parser, which by the current code path would make a perfectly valid Sony/Nikon file look "broken".
-
-**Warning signs:**
-- A file marked Invalid that nevertheless opens, renders, and looks correct in a viewer — that's case (1) misclassified as (2) or (3).
-- A file marked valid that produces different `mediaHash` on every run — partial read / truncated file that the hasher tolerates silently.
-- CONCERNS.md Known Bugs: `MediaFileVersion.equals` may collide for broken files when both ids are `-1` and hash+size match — the "broken" category leaking into equality is the same conflation.
-
-**Phase to address:** Integrity-detection — the gap report must distinguish these three causes as separate detection rules and call out the MakerNote crash as a blocker to accurate classification.
-
----
-
-### Pitfall 7: The `Invalid-or-ignore` role as a silent leak
-
-**What goes wrong:**
-PROJECT.md defines Invalid as a version-tree *dead-end* — a file that must not carry descendents. The failure mode is subtle: mark a file Invalid, then later a user (or automated process) creates a new version that turns out to have been built from it — the chain now implicitly depends on an Invalid ancestor that nothing flags as problematic. Or the user reclassifies Invalid → Original three months later and the Set-as-Parent operations that happened in between assumed it was Invalid.
-
-`MediaFileVersionService.setAsInvalid` exists today. `setParent` uses `isAncestor` as a cycle guard (fixed in commit `5c29453`, per CONCERNS.md) but does **not** refuse to parent through an Invalid node. And "I changed my mind, it wasn't invalid" has no audit trail.
-
-**Why it happens:**
-Classifications are treated as truth-in-the-DB, not as a decision made at a point in time. The system versions the files but not the classifications *of* the files.
-
-**How to avoid:**
-- Gap report should recommend: classifications are first-class audited decisions, not mutable booleans. Every `setAsOriginal` / `setAsInvalid` / `setParent` should persist (`who, when, why, what-was-before, what-is-now`) to an append-only `classification_decision` table. `TrackingEntity` already has `credate`/`creator`/`upddate`/`updater` via `@PrePersist`/`@PreUpdate` — that covers who & when on the row itself but does not preserve history after an overwrite.
-- `setParent` must refuse to parent a version onto an `isInvalid()` node, or warn explicitly. Cycle detection was fixed; dead-end-through-invalid was not.
-- When a version flips from Invalid back to non-Invalid, its existing descendents (if any) must be re-evaluated — this is a fixup pass, not a silent flag flip.
-
-**Warning signs:**
-- Any `MediaFileVersion` whose `isInvalid()` is true and whose id appears in another row's `parent_id` — this is the leak.
-- The Summary tree shows a "Collision" that resolved months ago but one of the versions has since been flipped Invalid — the collision is still real, but the current UI may hide it.
-
-**Phase to address:** Classification / DB-schema — gap report should call for classification history (audit trail) as a dependency of trusting the baseline.
-
----
+Raw researcher hypotheses that have **not been adjudicated** yet. Each will be walked with the owner and either folded into *Current Project Rules* above (possibly with sealed questions) or dropped. Do not treat these as project rules.
 
 ### Pitfall 8: In-place rewriting of image files as a provenance strategy
 
@@ -196,7 +120,7 @@ Classifications are treated as truth-in-the-DB, not as a decision made at a poin
 Writing `porg:ImageHash` / `porg:XmpIntegrity` into a JPEG's XMP APP1 segment (which `JPGHash.writeImageHash` already does) requires rewriting the file. The existing implementation does the right thing structurally — builds a new temp file, verifies `checkIntegrity` on it, then `Files.move` the original to `.bak` and the temp to the original path — but several failure modes need to be called out:
 - Power loss / OS crash between the two `Files.move` calls leaves the file in `.bak` state with the new file missing. The filename is now `<original>.bak` — a future scan treats it as a non-image by extension.
 - `Files.move` on Windows NTFS→NTFS is atomic only *within* the same volume; cross-drive rewrites (user stores library on an external drive, running the tool from C:) fall back to copy-then-delete, which widens the crash window.
-- Even a successful rewrite **invalidates every file-level hash ever recorded for that file**. If the DB has `filehash` = whole-file MD5 before the rewrite, it's wrong after — but `mediaHash` (pixel-only) and `exifHash` are still valid. This is exactly why the three-hash model matters.
+- Even a successful rewrite **invalidates every file-level hash ever recorded for that file**. If the DB has `filehash` = whole-file MD5 before the rewrite, it's wrong after — but `mediaHash` (pixel-only) and `exifHash` are still valid.
 - ExifTool, when used to write, preserves most bytes byte-for-byte but does re-layout APP segments and can drop MakerNote maker-pads if the MakerNote parsing fails. Running ExifTool on a file and then hashing it = new whole-file hash.
 - For RAW (ARW/NEF/CR2), in-place rewriting is dangerous territory: the MakerNote contains offset pointers to other data that are positional; any write that shifts bytes can invalidate them. The codebase's stance should be: **do not rewrite RAW**. Use sidecars.
 - For MP4, rewriting the `moov` atom (common when a tool sets metadata) changes every `stco`/`co64` offset table — again, not a byte-invariant operation.
@@ -213,7 +137,7 @@ Writing `porg:ImageHash` / `porg:XmpIntegrity` into a JPEG's XMP APP1 segment (w
 **Warning signs:**
 - Orphan `*.bak` files in the library — sign that a rewrite was interrupted.
 - Any `MediaFileInstance` row whose `filehash` doesn't match the current file on disk while a more recent `.bak` sibling exists on the same directory.
-- `JPGHash.addBackupExif` has a TODO "use it" (per CONCERNS.md — "JPG backup-exif 'use it' path") — wiring this up is a high-risk touch point that the gap report should recommend be deferred past the baseline.
+- `JPGHash.addBackupExif` has a TODO "use it" (per CONCERNS.md) — wiring this up is a high-risk touch point that the gap report should recommend be deferred past the baseline.
 
 **Phase to address:** Self-governance (explicitly deferred in PROJECT.md) — but the gap report must flag that any *existing* write path in the code is a latent version of this same risk, and the baseline should freeze all writers.
 
@@ -352,7 +276,7 @@ Audit trails are boring plumbing. UI focus is always on *making* the decision, r
 **What goes wrong:**
 The library has accumulated across "many years across multiple partial, divergent backups" (PROJECT.md). The natural reflex: scan them all, build the version tree, assume what's there is what was originally captured. But any/all of those backups may themselves have been:
 - Written to a drive with silent bit-rot (ZFS scrub sees it; NTFS doesn't).
-- Copied through a utility that normalized timestamps / stripped ADS / changed mtime (see Pitfall 4).
+- Copied through a utility that normalized timestamps / stripped ADS / changed mtime.
 - Interrupted partway and completed "look-fine" without an integrity check.
 - Pruned by a previous dedup attempt that used one-of the naive heuristics above.
 
@@ -375,199 +299,31 @@ Starting from "what exists on disk" feels like neutral empiricism. It's actually
 
 ---
 
-## Technical Debt Patterns
-
-Patterns already in the codebase (per CONCERNS.md or observable in the hash sources) that are acceptable short-term shortcuts but load-bearing long-term risks for this project.
-
-| Shortcut | Immediate Benefit | Long-term Cost | When Acceptable |
-|----------|-------------------|----------------|-----------------|
-| Single `filehash` string on `MediaFileVersion` | DB schema is simple, existing comparisons work | Cannot distinguish file-level vs pixel-level vs EXIF-level identity; the classifier can't actually prove "byte-identical to camera" | Never for this project's end goal; acceptable only as transitional state during migration to the three-hash schema |
-| `MediaFileVersion.equals` treats `id == -1 && filehash+size match` as equal (CONCERNS.md) | Lets in-memory sets work during import | Broken files (empty hash) collide with each other; the "Invalid" class pollutes equality | Never for broken files — the TODO comment is literally the bug |
-| `@FetchType.EAGER` on `MediaFileVersion` (CONCERNS.md) | Simpler code, lazy-loading bugs don't exist | N+1 queries on every tree walk; catastrophic at 100k | Only until Phase 2's performance pass; must be LAZY before first full-library scan |
-| Per-call transaction commit in `CRUDDAOImpHib` (CONCERNS.md) | Simple mental model, no dangling transactions | 100k * per-call commit overhead; bulk operations are thousands of times slower than they should be | During dev against 1k-file DB; never at library scale |
-| `JPGHash.writeImageHash` exists but nothing calls it | Zero risk of rewriting files during current work | Baseline provenance depends solely on the DB | Acceptable *during* the baseline classification; unacceptable *after* — classified Originals should carry in-band proof |
-| `TIFFHash.readIFDirectory` returns false on "broken" sub-IFD including MakerNote (line 224 "kills it") | Parser doesn't crash on weird RAWs | A valid Sony/Nikon/Canon RAW may be mis-classified as Invalid; the user's actual library is exactly the case this hits | Never — this directly produces false-Invalid classifications on the real target data |
-| Time-zone unaware `DateTimeOriginal` trust | "Year-month-day" folder naming works for the bulk of files | Rare but real edge cases around DST / travel produce off-by-one-day groupings | For folder-name fuzzy matching only, never for lineage comparison |
-| DB-only provenance (CONCERNS.md deferral of "self-governance") | Keeps Milestone 1 scope tight | The baseline is only as durable as one MySQL DB | Acceptable through Milestone 1 (report-only); unacceptable past baseline execution — see Pitfall 5 |
-| Single-threaded `ProgressLeakingTask` for scan | Simple, no concurrency bugs | Multi-day scan, no parallelism, no checkpoint/resume | Never for a 100k-file scan; acceptable in dev |
-
----
-
-## Integration Gotchas
-
-External tools / libraries the system touches that have format-specific failure modes.
-
-| Integration | Common Mistake | Correct Approach |
-|-------------|----------------|------------------|
-| **ExifTool (ExifReadWriteET)** | Running per-file (slow, "single files have a different output format" per line 28). Running in write mode without `-overwrite_original_in_place` and assuming the original bytes are preserved | Always run batched (≥100 files per ExifTool invocation); for writes, use `-overwrite_original_in_place` *and* re-hash after; never use the output-format-different single-file path in automation |
-| **metadata-extractor (ExifReadWriteIMR)** | Trusting that "EXIF parsed OK" = "file metadata is well-formed". metadata-extractor is tolerant — it extracts what it can and silently skips broken sub-directories | Cross-check: parse with both metadata-extractor *and* ExifTool; disagreement = the file is the interesting case, not either tool's output |
-| **Apple Photos / iCloud export** | Assuming "Export Unmodified Original" returns the bytes Apple imported. It returns the bytes Apple *stored*, which may be the re-encode from "Optimize Storage" that is not the camera original | Disable "Optimize iPhone Storage" on the source device before export; for files with any chance of having gone through iCloud, never trust file-level MD5 for originality |
-| **WhatsApp / Messenger / iMessage (as a source)** | Treating received images as candidates for "Original" | Never Original — always Descendent (stripped metadata, re-encoded, sometimes downscaled). A one-line detector: no EXIF + dimension divides to a multiple of 800/1080 + `Software` tag mentions "WhatsApp" / "Messenger" → safe auto-classify as Descendent-from-messenger |
-| **Adobe Lightroom (as a writer)** | Assuming "Save Metadata to File" preserves everything except the tags being written | It also rewrites `DateTimeOriginal` if "Edit Capture Time" was ever used on the photo; it updates the IPTCDigest; it may normalize XMP packet whitespace. Every Save Metadata is a file rewrite — treat post-Lightroom files as Descendents unless pixel-hash matches a reference |
-| **MySQL + Hibernate (this codebase)** | Assuming schema migrations happen automatically — `hbm2ddl.auto=validate` means startup *refuses* to boot on schema mismatch (a safety feature, not a migration) | Any schema change from this project (three-hash, classification-decision audit table, `lastVerified` timestamp) must ship as a hand-written SQL migration under `src/main/resources/SQL/` with matching entity annotations |
-| **MP4 / QuickTime toolchain (FFmpeg, any editor)** | Assuming `-c:v copy -c:a copy` is a byte-preserving copy | It isn't — `-movflags +faststart` moves the `moov` atom and rewrites every chunk offset. Even without `faststart`, atom order can change. For MP4 provenance, hash the video track bytes and the audio track bytes separately via `ffprobe`-identified offsets; or rely on the side-channel identity (camera + timestamp + duration) |
-| **Garmin FIT SDK (bundled `fit.jar`)** | Currently unused per CONCERNS.md, but if wired up: treating FIT-enriched MP4 as a different file-type from plain MP4 | The FIT overlay is an atom in the MP4; it's still an MP4 for hashing. The *telemetry* is not part of visual identity — skip it when defining video-`mediaHash` |
-| **Picasa (legacy source)** | Trusting the `picasa.ini` files as sidecar metadata — they're authoritative for the user's curation but use a timestamp format different from EXIF | Ingest `picasa.ini` as supplementary evidence (keywords, star ratings) not as primary timestamps. Many fields have no EXIF equivalent |
-
----
-
-## Performance Traps
-
-Scale thresholds specific to this project's target (~100k files, few TB, local library).
-
-| Trap | Symptoms | Prevention | When It Breaks |
-|------|----------|------------|----------------|
-| `CRUDDAOImpHib` per-call commit (default `batch=false`) | Import rate plateaus at ~100 files/sec regardless of hardware | Default the import/scan paths to `batch=true`; commit per 500-file chunk | ~10k files in, task duration estimate becomes clearly "overnight, not minutes" |
-| `MediaFileVersion` EAGER fetches | `SELECT ... FROM media_file_version` followed by dozens of per-row sub-queries for `parent`, `mediaFile`, `media` | Switch to LAZY + explicit `JOIN FETCH` in `loadDirectoryVersions` | First full-library Summary tree load — the devDB's few hundred versions hide this |
-| `loadDirectoryVersions` O(n²) pairwise folder compare | Tree expansion takes seconds → minutes for heavily-collided directories | Invert the index: map `Folder` → set of `MediaFileVersionId`; collision detection becomes set-intersection keyed by the inverted index | When any directory has ≥50 collided versions; at real library size this is many directories |
-| `TIFFHash` single-piece branch allocates `byte[pieceByteCounts]` | OOM when RAW files ≥1 GB pixel matrix (rare but real for high-res stitched RAW) | Use the same 4 kB chunk loop the multi-piece branch uses; single-piece is the simpler case of the same pattern | At any ARW/NEF/CR2 over ~200 MB, heap pressure starts mattering |
-| In-memory path set from `Files.find(..., Integer.MAX_VALUE, ...)` | Heap usage grows linearly with file count; at ~1M paths on a NAS the JVM OOMs before the scan starts | Switch to streaming `Files.walk` with per-file processing; never materialise the full path set | NAS mount pointing at the full library |
-| `c3p0.unreturnedConnectionTimeout=2 s` + long-running hash | Dropped connection mid-scan, `unreturnedConnection` stack trace in log, transaction rolled back, scan restarts from where it thought it was | Raise to ≥60 s for background-task connections; split long-running tasks into short DAO units | First ARW file in the scan — single-file hash can easily exceed 2 s |
-| Hibernate SQL logging at DEBUG/TRACE (CONCERNS.md) | Log file grows at MB/sec during import; disk fills; logger itself becomes the bottleneck | Root logger at INFO; Hibernate categories off except for schema validation on boot | Any scan at real scale — log volume dominates over work |
-| Single `EntityManager` shared across tasks (CONCERNS.md "fragile areas") | Race conditions when Summary tree refresh overlaps import task; flush-at-wrong-moment corrupts in-flight state | EM-per-task via `EntityManagerFactory.createEntityManager()`; commit-and-close inside each task | Any time two tasks run back-to-back (already possible in current UI) |
-
----
-
-## Security Mistakes
-
-Domain-specific — these are about data integrity and user-trust more than web-style security.
-
-| Mistake | Risk | Prevention |
-|---------|------|------------|
-| Destructive ops (move, dedup, delete) trigger-able before classification is stable | Irreversible loss of originals | Enforce at the service layer: any destructive op requires an explicit "confirmed classification age ≥ X" check against the `classification_decision` table |
-| Plaintext MySQL creds `picture/picture` in `persistence.xml` (CONCERNS.md) | On a personal workstation: low. If the laptop is ever stolen / the repo is ever pushed public: the DB is compromised, and the DB is the baseline's source of truth | Move to env vars / `local.properties` (already in CONCERNS.md recommendations) — but the specific angle here is: the DB is also the provenance oracle, so its integrity matters beyond connection-security |
-| Deleting `*.bak` files without checking if they're orphans of an interrupted `writeImageHash` (Pitfall 8) | Loss of original bytes when the rewrite was mid-process | Before any routine `.bak` cleanup: verify the corresponding primary file parses cleanly and its `porg:XmpIntegrity` verifies |
-| `hash.exe` / `verify.exe` writing hashes to a file that can be deleted or edited without trace | Integrity report becomes un-verifiable | Sign or append an integrity footer; or record the hash file's own hash into the DB |
-| EXIF GPS data carried into shared backups without stripping | Accidental PII disclosure if backups are ever shared (family photos with home-address GPS) | Not a pitfall to "avoid" — a decision to make: the baseline preserves everything; any *derived* shareable archive strips GPS |
-| `DSC08806.jpg.bak` committed to repo (CONCERNS.md) | Personal photo in git history; EXIF may carry GPS / serial-number | Purge from history; add `*.jpg.bak`, `*.jpg`, `*.raw`, `*.arw`, `*.nef`, `*.cr2`, `*.mp4` to `.gitignore` |
-
----
-
-## UX Pitfalls
-
-Human-in-the-loop specifics for 100k-file classification.
-
-| Pitfall | User Impact | Better Approach |
-|---------|-------------|-----------------|
-| Per-file decision queue for Unknowns | Decision fatigue; wrong answers; skip-through | Cluster by (camera, date-range, pHash-neighbourhood); surface *clusters* for one-click resolution; single items only when evidence is genuinely split |
-| Presenting versions side-by-side without surfacing *why* they differ | User can't tell a metadata-only diff from a pixel diff at a glance | Colour-code the diff explicitly: pixel-different, EXIF-different, XMP-different, file-size-different — these are very different claims |
-| No undo for classifications | One mis-click permanently flips an Invalid to Original | Every classification is a new row in `classification_decision`; the "current" state is the latest row; undo is "insert a row restoring the prior state" |
-| Progress bar that reports file-count but not size-weighted progress | 40% "done" at file 40k when the remaining 60k includes every RAW and video in the library — actually 80% of work remains | Size-weighted progress; or two parallel bars (file count + bytes) |
-| "Scan complete" without a summary of what was classified | User has no idea whether the run was useful | End-of-run summary: N Original, N Descendent, N Invalid, N Unknown, N errors; highlighted Unknown-growth rate vs previous runs |
-| Version tree "Set as Parent" has no explanation of why rejected when cycle/dead-end (Pitfall 7) | User tries, nothing happens, no feedback (CONCERNS.md notes this was partially fixed in commit `5c29453` for the version-count case; the Invalid-ancestor case is unaddressed) | Every rejected operation produces a visible message with the concrete reason |
-| Context menu on `FileSummaryDTO` is stubbed (CONCERNS.md) | User right-clicks a file entry and gets a debug `JOptionPane.showMessageDialog("Works on ...")` | Wire the per-file handlers to mirror the folder-level handlers; the gap report should flag this as a must-fix before classification can be done at file granularity |
-| Hidden dependency: classifying a folder-level Original changes per-file Originality downstream | User doesn't realise one folder-level click affected 200 files | Preview the impact: "This will set X files as Original, Y as Descendent of those" before confirming |
-
----
-
-## "Looks Done But Isn't" Checklist
-
-Things that appear complete in the current codebase but are missing critical pieces for the baseline goal.
-
-- [ ] **Whole-file hashing:** Present via `MessageDigest` in several paths — but the gap report should verify: does the canonical `filehash` column store file-level, pixel-level, or mixed? `ImageDTO` has `mediaHash`, `exifHash`, `exifBackup` — check which one lands in `MediaFileVersion.filehash` on import.
-- [ ] **`JPGHash.writeImageHash` in-band provenance:** Code exists, tested in isolation — but no UI action or import path calls it. Classified Originals do not currently carry in-band proof. Wire it into the classification commit path.
-- [ ] **`JPGHash.checkIntegrity`:** Returns a single boolean — but (per Pitfall 6) cannot distinguish stripped metadata from damaged metadata from truncation. Needs to be split into separate detection rules before the Invalid classification can be trusted.
-- [ ] **`MediaFileVersionService.setAsInvalid`:** Sets the flag — but does not prevent future `setParent` from traversing through the invalid node (Pitfall 7). Not a complete "version-tree dead-end" as PROJECT.md describes.
-- [ ] **`MediaFileVersionService.setAsOriginal` / `setAsInvalid`:** Works at folder level, stubbed at file level (CONCERNS.md, Pitfall 7). Classification at individual-file granularity is not actually available in the UI.
-- [ ] **Version tree display (`SummaryController.versionTree`):** Works — but `specificVersions` is populated only on root nodes (CONCERNS.md); child-node tooltips' "New Files" section is silently empty. User cannot tell from the UI what's unique to a non-root branch.
-- [ ] **`TIFFHash` RAW support:** Supports Sony/Nikon/Canon IFD structure — but the MakerNote branch is marked `//TODO kills it` (Pitfall 6). Real RAW files from the target library will crash parsing.
-- [ ] **Hash/verify CLIs (`hash.exe`, `verify.exe`):** Work standalone — but no integration path uses verify-results to gate dedup (Pitfall 11). Verify is available but not trusted.
-- [ ] **MP4 hashing (`MP4Hash`):** Hashes happen — but gap report should verify whether they hash the full container (breaks on any moov-atom move — Pitfall 8, Integration Gotchas) or just the video track bytes.
-- [ ] **`MediaFileVersion.parent`:** Schema supports it — but parent linkage is manual-only, zero auto-inference (per ARCHITECTURE.md). At 100k files, purely-manual parent assignment does not scale to "identify the Leaf" without at least candidate-proposal automation.
-- [ ] **`isAncestor` cycle detection:** Fixed in commit `5c29453` — verify the fix is in place *and* that the Invalid-ancestor leak (Pitfall 7) is a separate unfixed hole.
-- [ ] **Rename pipeline (`RenameService`):** Produces filenames that encode hash + date — but the hash embedded in the filename is one hash, picked once, and reading it back doesn't prove the file hasn't been altered since. Renames can be useful hints, not integrity evidence.
-- [ ] **Classification set in PROJECT.md:** Documented as Original / Descendent / Invalid / Unknown — but the `MediaFileVersion` entity does not currently have a classification column distinct from `isOriginal` / `isInvalid` booleans. "Descendent" and "Unknown" have no explicit persistence today — verify this gap in the report.
-
----
-
-## Recovery Strategies
-
-When these pitfalls land despite prevention, how bad is the recovery and what's the shape of it.
-
-| Pitfall | Recovery Cost | Recovery Steps |
-|---------|---------------|----------------|
-| Deduped a file that was actually a distinct variant | HIGH — byte-level data loss | Restore from the pre-dedup backup (this is why the baseline happens *before* dedup); if no pre-dedup backup exists, the loss is permanent. Recovery is impossible without independent copy → this is the whole point of requiring two-phase dedup |
-| DB corrupted / lost while classifications are DB-only | HIGH if `writeImageHash` wasn't used; MEDIUM if it was | Rescan; classifications that were written in-band (`porg:ImageHash`, `porg:XmpIntegrity`) recover for free. Manual decisions (set-as-parent) that weren't captured in-band are lost; the `classification_decision` table restored from DB backup is the fallback |
-| False-positive `Invalid` due to MakerNote crash (Pitfall 6) | LOW — flag fix + reclassify | Fix the TIFFHash MakerNote branch; run a targeted re-scan over all `Invalid` files to re-evaluate; those that now parse cleanly revert to Unknown pending human re-review |
-| Accidentally rewrote files in-place, corrupted mid-rewrite | MEDIUM — per-file recovery from `.bak` | The existing `addBackupExif` code creates `.bak` before `Files.move` — scan for orphan `.bak` files and verify which side is the intended version. Long-term: keep rewrites off until baseline is stable (Pitfall 8) |
-| Merged two diverged forks, lost one fork's metadata (Pitfall 3) | MEDIUM — re-ingest from the source drive | If the lost-fork file still exists on disk, re-ingest as a new version and merge deliberately this time. If it was deleted in dedup, see first row |
-| Classified Original from a single-instance unverified source (Pitfall 14) | LOW as long as it's a classification error, not a data loss — reclassify to Unknown | No data was lost; the trust-rating of one classification was wrong. Re-run with stricter "multi-instance required for Original" rule |
-| False-match from pHash-only dedup (Pitfall 9) | HIGH — similar to dedup-variant loss | Two-phase dedup with human confirmation prevents this from landing; if it did land, first row recovery |
-| `c3p0` connection dropped mid-scan (Pitfall 10) | LOW — resume from checkpoint | Requires that the scan has checkpoints; at minimum, commit progress per-directory so the next run picks up from a known folder. Raise `unreturnedConnectionTimeout` and re-run |
-
----
-
-## Pitfall-to-Phase Mapping
-
-How the gap report should order these into downstream phases.
-
-| Pitfall | Prevention Phase | Verification |
-|---------|------------------|--------------|
-| 1 — whole-file MD5 as Original identity | Phase 2 (hashing schema / three-hash identity) | Schema has separate (file, media, exif) hashes; classification code uses media-hash for pixel-identity claims, file-hash only for strict byte-identity |
-| 2 — benign camera non-determinism | Phase 2 + Phase 3 (classification) | Classification rules document per-source-device determinism; iPhone Live Photos treated as pair-unit |
-| 3 — merge from divergent forks | Phase 3 (classification) + pre-dedup divergence report | Divergence report runs before any dedup; forks with field-level differences flagged for human merge |
-| 4 — `DateTimeOriginal` trust | Phase 3 (classification rules) | Time fields tiered by trustworthiness; cross-validation with GPS + camera serial + folder date |
-| 5 — DB-only provenance | Phase 4 (baseline execution) | Every Original-classified file has `porg:ImageHash` written in-band; sidecars for RAW/MP4 |
-| 6 — "Broken" conflates 3 things | Phase 2 (integrity detection) + TIFFHash MakerNote fix | Three separate detection rules; false-Invalid rate on a sample of RAWs measured as near-zero |
-| 7 — Invalid as silent leak | Phase 3 (classification mutations) | `setParent` refuses to traverse Invalid nodes; `classification_decision` audit table exists |
-| 8 — in-place rewrite risks | Deferred past baseline (PROJECT.md deferral) | No file-writer runs during classification; rewrite paths documented as post-baseline-only |
-| 9 — pHash as lineage evidence | Phase 3 (comparison UI) | pHash only feeds candidate proposals; no automated classification from pHash alone |
-| 10 — scale failures | Phase 1-2 (pre-scan must-fix) | Full-library dry-run completes in estimated time; no c3p0 stack traces; no OOM |
-| 11 — verified without re-verifying | Phase 4 (verification) + Phase 5 (dedup) | Dedup gated on recent independent verify from ≥2 drives |
-| 12 — Unknown as permanent | Phase 3-4 (classification + baseline) | Acceptable % Unknown defined and stated in the baseline output; Unknown files protected from dedup forever |
-| 13 — no audit of human decisions | Phase 3 (classification schema) | `classification_decision` append-only table wired to every UI mutation |
-| 14 — trusting existing partial backups | Phase 1 (gap report statement) + Phase 4 (verify pass) | Gap report explicitly problematises source; verify pass is mandatory before baseline classification commits |
-
----
-
-## Pointers from CONCERNS.md that must carry into the gap report
-
-Direct cross-references — these are not re-analyses, they are items the gap report should explicitly cite when recommending what Phase 1 must address:
-
-- **Tech Debt → Version tree (commit `5c29453` context):** Cycle detection is fixed; the FileSummaryDTO context menu is still stubbed; `specificVersions` populated only on root nodes; second-pass parent reconciliation lacks a `break`. All three gap-relevant for classification UX (Pitfall 7, Pitfall 12, "Looks Done But Isn't" list).
-- **Known Bugs → `MediaFileVersion.equals` may collide for broken files:** Directly produces the false-equality problem described in Pitfall 1 and Pitfall 6.
-- **Known Bugs → `NPE in PresetUseCases.readFileMeta`:** Unreachable path without crash — blocks any use of that class for classification passes. Delete or fix before it's called.
-- **Known Bugs → "Broken datasets under Szétszedni":** Existing TODO-listed corrupt directories that the gap report should explicitly state will need manual handling, not automated classification. Sample data for the pitfalls above.
-- **Security → Plaintext DB creds:** The baseline's source of truth is this DB; creds matter beyond conventional web-security (Pitfall 5, Security table).
-- **Performance → `EAGER` fetch on `MediaFileVersion`, `CRUDDAOImpHib` per-call commits, `c3p0.unreturnedConnectionTimeout=2 s`, Hibernate DEBUG/TRACE logging:** All four are must-fix-before-first-scan items (Pitfall 10, Performance Traps table).
-- **Fragile → `TIFFHash` "kills it" MakerNote:** Direct Invalid-false-positive generator on the user's real RAW library (Pitfall 6).
-- **Fragile → `ExifReadWriteIMR`/`ExifReadWriteET` mix:** Any write path is a Pitfall 8 risk; the gap report must freeze all writers during baseline classification.
-- **Missing Critical Features → "JPG backup-exif 'use it' path" (`JPGHash.addBackupExif`), "New-version creation on exif backup" (`JPGMediaFileInstance.addExifbackup` commented out), "Re-organise existing files in subfolders" (body commented out):** Three features that would each bite the baseline if wired up naïvely (Pitfall 8).
-- **Test Coverage Gaps → Summary/Version tree has no tests, Exif tests are prototypes, absolute-path test fixtures:** The features most central to classification have zero automated regression safety. The gap report should recommend integration-test coverage as a Phase 2 dependency, not a nice-to-have.
+*Previous cross-cutting sections (Technical Debt Patterns, Integration Gotchas, Performance Traps, Security Mistakes, UX Pitfalls, "Looks Done But Isn't" Checklist, Recovery Strategies, Pitfall-to-Phase Mapping, Pointers from CONCERNS.md) were built by cross-referencing the whole pitfall list and carried framings from pitfalls since rejected or reframed. They were removed on 2026-04-24 to avoid preserving dead leads. They will be rebuilt from adjudicated rules once the pitfall walkthrough is complete — or, where the underlying concern survives in CONCERNS.md already, they can be inlined into the report's audit sections directly without an intermediate pitfall file.*
 
 ---
 
 ## Sources
 
-Domain evidence — combines direct code reading, CONCERNS.md (for brownfield-specific entries), and web sources for the ecosystem-level claims. Confidence levels noted inline per pitfall.
+Only sources cited by content still present in this file are retained.
 
-- `.planning/codebase/CONCERNS.md` (primary source for Pitfalls 1, 6, 7, 8, 10, and the entire "Pointers from CONCERNS.md" section)
-- `.planning/codebase/ARCHITECTURE.md` (version-tree layering, singleton pattern, background-task plumbing)
-- `.planning/PROJECT.md` (classification scheme, Original definition, deferred self-governance)
+- `.planning/codebase/CONCERNS.md` — primary source for Pitfalls 6, 7, 8, 10, 11, 12, 13 and for codebase-specific anchors in the *Current Project Rules* section
+- `.planning/codebase/ARCHITECTURE.md` — version-tree layering, singleton pattern, background-task plumbing
+- `.planning/PROJECT.md` — classification scheme, Original definition, deferred self-governance
 - `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java` — direct reading, for `readDigest` / `checkIntegrity` / `writeImageHash` / `addBackupExif` / `writeXmpIntegrity` behaviors
 - `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java` — direct reading, for `//TODO kills it` MakerNote and single-piece-branch allocation pattern
-- [Perceptual hashing — no fixed threshold, pHash vs dHash limits (phash.org benchmark thesis, rentafounder write-up)](https://rentafounder.com/the-problem-with-perceptual-hashes/) (Pitfall 9)
-- [Perceptual hash comparison: pHash vs Blockhash (false positive analysis)](http://littlesvr.ca/grumble/2015/04/27/perceptual-hash-comparison-phash-vs-blockhash-false-positives/) (Pitfall 9)
+- [Perceptual hashing — no fixed threshold, pHash vs dHash limits](https://rentafounder.com/the-problem-with-perceptual-hashes/) (Pitfall 9)
+- [Perceptual hash comparison: pHash vs Blockhash false positives](http://littlesvr.ca/grumble/2015/04/27/perceptual-hash-comparison-phash-vs-blockhash-false-positives/) (Pitfall 9)
 - [Perceptual hashing overview — Ofcom technical report (2022)](https://www.ofcom.org.uk/siteassets/resources/documents/research-and-data/online-research/other/perceptual-hashing-technology.pdf) (Pitfall 9)
-- [ExifTool FAQ — how writes affect JPEG APP segments, preview-image offset invalidation](https://exiftool.org/faq.html) (Pitfall 1, Pitfall 8, Integration Gotchas)
-- [ExifTool writing — APP segment handling, preview pointers outside EXIF](https://exiftool.org/writing.html) (Pitfall 1, Pitfall 8)
-- [Apple Support — HEIF / HEVC media, iCloud Photos preservation rules](https://support.apple.com/en-us/116944) (Pitfall 2)
-- [Live Photos storage as HEIC+MOV pair](https://www.whexy.com/dyn/ec968903-2fab-44ac-8003-62d14cacc2f5) (Pitfall 2)
-- [Avoiding HEIC on iPhone transfer — automatic re-encoding path](https://appletoolbox.com/how-to-avoid-heic-format-when-transferring-photos-from-your-iphone/) (Pitfall 2)
-- [OneDrive changes file metadata / upload dates on photo sync — Microsoft Community Hub reports](https://techcommunity.microsoft.com/discussions/onedriveforbusiness/onedrive-changes-metadata-on-files/4133134) (Pitfall 4)
-- [OneDrive photo upload date mismatches](https://learn.microsoft.com/en-us/answers/questions/5228303/why-does-onedrive-change-the-date-of-uploaded-phot) (Pitfall 4)
-- [Lightroom Queen — DateTimeOriginal vs DateTimeDigitized vs CreateDate](https://www.lightroomqueen.com/community/threads/all-those-confusing-dates-and-times.47011/) (Pitfall 4)
-- [Adobe community — "Date time original vs. Date time digitized"](https://community.adobe.com/t5/lightroom-classic-discussions/date-time-original-vs-date-time-digitized/td-p/9464478) (Pitfall 4)
-- [NTFS Alternate Data Streams dropped on copy to FAT32/exFAT — Microsoft Learn](https://learn.microsoft.com/en-us/archive/blogs/askcore/alternate-data-streams-in-ntfs) (Pitfall 4)
-- [JPEG bit-rot / silent corruption — Vantage article](https://medium.com/vantage/how-to-protect-your-photos-from-bit-rot-9d0c6998121f) (Pitfall 6)
+- [ExifTool FAQ — how writes affect JPEG APP segments](https://exiftool.org/faq.html) (Pitfall 8)
+- [ExifTool writing — APP segment handling](https://exiftool.org/writing.html) (Pitfall 8)
+- [JPEG bit-rot / silent corruption overview](https://medium.com/vantage/how-to-protect-your-photos-from-bit-rot-9d0c6998121f) (Pitfall 6)
 - [DiskTuna — types of JPEG corruption (header vs data vs truncation)](https://www.disktuna.com/jpeg-repair-manual-types-of-jpeg-corruption/) (Pitfall 6)
-- [ExifTool forum — detecting corrupt images, which warnings indicate serious JPG corruption](https://exiftool.org/forum/index.php?topic=11449.0) (Pitfall 6)
-- [silent_corruption_detector (GitHub) — bit-rot detection approach](https://github.com/jmstacey/silent_corruption_detector) (Pitfall 6)
-- [MP4 moov atom positioning + `faststart` rewriting of chunk offsets](https://community.adobe.com/questions-506/mp4-faststart-moov-atom-placement-997998) (Pitfall 8, Integration Gotchas)
-- [MP4 file structure — progressive playback story (Fabien Sanglard)](https://fabiensanglard.net/mobile_progressive_playback/index.php) (Pitfall 8, Integration Gotchas)
-- [ExifTool ancient history — MakerNote bug fixes (multiple maker note blocks caused runtime error)](https://exiftool.org/ancient_history.html) (Pitfall 6 — supports "MakerNote parsing is a known minefield")
-- [Unknown Exif tags / MakerNote in Canon CR2 — dpreview thread](https://www.dpreview.com/forums/thread/1643338) (Pitfall 6)
+- [ExifTool forum — detecting corrupt images](https://exiftool.org/forum/index.php?topic=11449.0) (Pitfall 6)
+- [silent_corruption_detector (GitHub)](https://github.com/jmstacey/silent_corruption_detector) (Pitfall 6)
+- [MP4 moov atom positioning + `faststart` rewriting of chunk offsets](https://community.adobe.com/questions-506/mp4-faststart-moov-atom-placement-997998) (Pitfall 8)
+- [MP4 file structure — progressive playback (Fabien Sanglard)](https://fabiensanglard.net/mobile_progressive_playback/index.php) (Pitfall 8)
+- [ExifTool MakerNote bug fixes history](https://exiftool.org/ancient_history.html) (Pitfall 6)
 
 ---
-*Pitfalls research for: PictureOrganizer baseline-backup gap analysis*
-*Researched: 2026-04-22*
+*Pitfalls research: originally written 2026-04-22 as candidate hypotheses. Owner review: started 2026-04-23. Last edit: 2026-04-24.*
