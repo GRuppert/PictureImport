@@ -10,23 +10,32 @@ Each requirement is a falsifiable claim about the gap report artifact. "Done" me
 
 ### Report (core deliverable)
 
-- [ ] **RPT-01**: A single gap-report artifact exists under `.planning/` (location set by roadmap) as the sole deliverable of Milestone 1
+- [x] **RPT-01
+**: A single gap-report artifact exists under `.planning/` (location set by roadmap) as the sole deliverable of Milestone 1
 - [ ] **RPT-02**: The report is self-contained — a fresh reader gets a full picture without needing to cross-reference unrelated planning docs
-- [ ] **RPT-03**: The report cites specific source files by `path:line` (or by method + file) for every claim about what the existing codebase does, does not do, or does incorrectly
+- [x] **RPT-03
+**: The report cites specific source files by `path:line` (or by method + file) for every claim about what the existing codebase does, does not do, or does incorrectly
 - [ ] **RPT-04**: The report opens with an executive summary answering in order: what the baseline end-state is, what already exists toward it, what's missing, and the shortest ordered path to close the gap
-- [ ] **RPT-05**: The report references the Milestone 1 classification bins (Original / Descendent / Invalid-or-ignore / Unknown) exactly as locked in PROJECT.md — no silent redefinition
+- [x] **RPT-05
+**: The report references the Milestone 1 classification bins (Original / Descendent / Invalid-or-ignore / Unknown) exactly as locked in PROJECT.md — no silent redefinition
 
 ### Scope Boundaries Captured
 
-- [ ] **SCOPE-01**: The report explicitly states it covers the baseline-backup milestone only; the folder-watcher service and file-level self-governance are called out as deferred to future milestones
-- [ ] **SCOPE-02**: The report states clearly that no data was scanned to produce it (code + strategy only), and notes what a future data-state audit would additionally measure on the real ~100k-file library
+- [x] **SCOPE-01
+**: The report explicitly states it covers the baseline-backup milestone only; the folder-watcher service and file-level self-governance are called out as deferred to future milestones
+- [x] **SCOPE-02
+**: The report states clearly that no data was scanned to produce it (code + strategy only), and notes what a future data-state audit would additionally measure on the real ~100k-file library
 
 ### Classification Scheme Documented
 
-- [ ] **CLS-01**: The report records the four classification bins and their roles: Original / Descendent / Invalid-or-ignore (version-tree dead-end) / Unknown
-- [ ] **CLS-02**: The report captures the Original definition ("byte-identical to camera") together with documented device-class exceptions surfaced by research (in-camera HDR, iPhone Live Photos, iCloud "Optimize Storage", messenger re-encode) so that the gap report calls for a per-source-device trust tier
-- [ ] **CLS-03**: The report captures the Invalid-or-ignore role as a version-tree dead-end with two population sources (auto: unparseable / stripped / truncated; manual: failed-edit quarantine), and splits "broken" into the three distinct failure modes identified in research so detection routes each correctly
-- [ ] **CLS-04**: The report captures the partial-lineage tolerance: Original required per file, Leaf ideally known, middle ancestry may remain undecided — and explicitly flags that "Unknown" must be a persistent state, not collapsed into Original/Descendent under pressure
+- [x] **CLS-01
+**: The report records the four classification bins and their roles: Original / Descendent / Invalid-or-ignore (version-tree dead-end) / Unknown
+- [x] **CLS-02
+**: The report captures the Original definition ("byte-identical to camera") together with documented device-class exceptions surfaced by research (in-camera HDR, iPhone Live Photos, iCloud "Optimize Storage", messenger re-encode) so that the gap report calls for a per-source-device trust tier
+- [x] **CLS-03
+**: The report captures the Invalid-or-ignore role as a version-tree dead-end with two population sources (auto: unparseable / stripped / truncated; manual: failed-edit quarantine), and splits "broken" into the three distinct failure modes identified in research so detection routes each correctly
+- [x] **CLS-04
+**: The report captures the partial-lineage tolerance: Original required per file, Leaf ideally known, middle ancestry may remain undecided — and explicitly flags that "Unknown" must be a persistent state, not collapsed into Original/Descendent under pressure
 
 ### Code Capability Audit
 

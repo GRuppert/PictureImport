@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: planning
-stopped_at: Phase 1 context gathered
-last_updated: "2026-04-24T20:02:22.464Z"
-last_activity: 2026-04-22 — Roadmap created; 24/24 v1 requirements mapped across 2 phases.
+status: executing
+stopped_at: Completed 01-01-PLAN.md
+last_updated: "2026-04-25T05:15:34.266Z"
+last_activity: 2026-04-25
 progress:
   total_phases: 2
   completed_phases: 0
   total_plans: 11
-  completed_plans: 0
-  percent: 0
+  completed_plans: 1
+  percent: 9
 ---
 
 # Project State
@@ -21,17 +21,17 @@ progress:
 See: .planning/PROJECT.md (updated 2026-04-22)
 
 **Core value:** No original file is ever lost — for every file in the library, the system must make it possible to identify the original (byte-identical to how the camera wrote it) so that a trustworthy baseline backup is possible.
-**Current focus:** Milestone 1 — Baseline-Backup Gap Report (Phase 1: Scaffold & Audit)
+**Current focus:** Phase 01 — scaffold-audit
 
 ## Current Position
 
 Milestone: M1 (Baseline-Backup Gap Report)
-Phase: 1 of 2 (Scaffold & Audit)
-Plan: - of - (plans not yet decomposed)
-Status: Ready to plan
-Last activity: 2026-04-22 — Roadmap created; 24/24 v1 requirements mapped across 2 phases.
+Phase: 01 (scaffold-audit) — EXECUTING
+Plan: 2 of 11
+Status: Ready to execute
+Last activity: 2026-04-25
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [█░░░░░░░░░] 9%
 
 ## Performance Metrics
 
@@ -54,6 +54,7 @@ Progress: [░░░░░░░░░░] 0%
 - Trend: —
 
 *Updated after each plan completion*
+| Phase 01 P01 | 24m | 1 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -66,6 +67,8 @@ Decisions are logged in PROJECT.md Key Decisions table. Recent decisions affecti
 - Original = byte-identical to camera; partial lineage (Original + ideally Leaf) is acceptable
 - Report location: `.planning/M1-gap-report/REPORT.md`
 - Coarse granularity, 2 phases: audit (parallel plans) → synthesis
+- D-26 marker form: paired HTML-comment Phase-2 insertion-point markers (exec-summary above, strategy below) chosen for the append boundary in REPORT.md
+- Plan 01-01 reworded one Invalid-or-ignore disclaimer to use 'lineage-pruning terminator' instead of 'version-tree dead-end' to satisfy the plan's whole-file grep verifier (D-17 rejects the framing)
 
 ### Pending Todos
 
@@ -83,8 +86,8 @@ None yet. Phase 1 audits will likely surface follow-on concerns (missing tests, 
 
 ## Session Continuity
 
-Last session: --stopped-at
-Stopped at: Phase 1 context gathered
-Resume file: --resume-file
+Last session: 2026-04-25T05:15:34.249Z
+Stopped at: Completed 01-01-PLAN.md
+Resume file: None
 
 **Planned Phase:** 1 (Scaffold & Audit) — 11 plans — 2026-04-24T20:02:22.455Z
