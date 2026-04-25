@@ -48,7 +48,8 @@ Each AUD-XX requirement is satisfied when the report contains a section auditing
 - [x] **AUD-04**: Audit of the comparison / duplicate-listing views (`Service/Comparison`, `comparePanel.fxml`, `compareTableView.fxml`) — whether they are adequate for human-in-the-loop lineage review at scale, or what extensions are needed
 - [x] **AUD-05
 **: Audit of the rename / file-writing pipeline (`Service/Rename/RenameService`, `FileNameFactory`, `JPGHash.writeImageHash`/`addBackupExif`, `ExifReadWriteET` write paths) against the pitfalls-research rule that all file-writers must freeze during classification — enumerate every code path that could mutate a file in the library
-- [ ] **AUD-06**: Audit of known scale blockers against the eventual ~100k-file / few-TB scan: persistence (`CRUDDAOImpHib` commit-per-call, EAGER fetches on `MediaFileVersion`, O(n²) queries, `c3p0.unreturnedConnectionTimeout`, Hibernate DEBUG logging) — flag the subset that must land before any library-wide scan is attempted, cross-referenced to `.planning/codebase/CONCERNS.md`
+- [x] **AUD-06
+**: Audit of known scale blockers against the eventual ~100k-file / few-TB scan: persistence (`CRUDDAOImpHib` commit-per-call, EAGER fetches on `MediaFileVersion`, O(n²) queries, `c3p0.unreturnedConnectionTimeout`, Hibernate DEBUG logging) — flag the subset that must land before any library-wide scan is attempted, cross-referenced to `.planning/codebase/CONCERNS.md`
 - [ ] **AUD-07**: Audit of the UI / workflow path for the human-in-the-loop decisions: how candidates are surfaced, how decisions are recorded with an audit trail, how decision fatigue is managed, and what per-file classification UI (hinted at in CONCERNS.md as stub) would be needed
 - [ ] **AUD-08**: Audit of integrity-check and file-parsing code (`JPGHash.checkIntegrity` and peers) against the three-way Invalid split — specifically flagging the `TIFFHash` MakerNote TODO branch and any parser paths that would false-positive Invalid on legitimate camera output
 
@@ -121,7 +122,7 @@ Each v1 requirement maps to exactly one phase.
 | AUD-03 | Phase 1 | Pending |
 | AUD-04 | Phase 1 | Complete |
 | AUD-05 | Phase 1 | Pending |
-| AUD-06 | Phase 1 | Pending |
+| AUD-06 | Phase 1 | Complete |
 | AUD-07 | Phase 1 | Pending |
 | AUD-08 | Phase 1 | Pending |
 | STR-01 | Phase 2 | Pending |

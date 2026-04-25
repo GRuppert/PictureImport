@@ -37,7 +37,7 @@ Plans:
 - [ ] 01-05-PLAN.md — AUD-03 Schema: 4-bin capacity, TrackingEntity audit, missing invalid_reason/invalid_note columns, (odid, type, valid) drift (Wave 2)
 - [x] 01-06-PLAN.md — AUD-04 Comparison: MATCH/DISTINCT/MIX surface, Invalid-filter gap, cross-drive alternative view gap, merge-metadata is decision-not-gap (Wave 2)
 - [x] 01-07-PLAN.md — AUD-05 Rename & Writers: writer-freeze set (13 rows), classification-lock missing, Files.move non-atomicity (Wave 2)
-- [ ] 01-08-PLAN.md — AUD-06 Scale Blockers: 5 CONCERNS.md canonical items + 4 additional; must-land-before-scan subset; DB-durability risk (Wave 2)
+- [x] 01-08-PLAN.md — AUD-06 Scale Blockers: 5 CONCERNS.md canonical items + 4 additional; must-land-before-scan subset; DB-durability risk (Wave 2)
 - [ ] 01-09-PLAN.md — AUD-07 UI & Workflow: folder-level handlers wired, FileSummaryDTO stub = M1 UX gap per D-16, D-23 three missing views (Wave 2)
 - [ ] 01-10-PLAN.md — AUD-08 Integrity & Parsing: TIFFHash MakerNote TODO, no integrity wire to invalid flag, no invalid_reason auto-population (Wave 2)
 - [ ] 01-11-PLAN.md — Open Questions: (odid, type, valid) drift, org.nyusziful.Main.* scope, pre-M1 backup, Pitfalls 8-14 walkthrough (Wave 2)
@@ -63,7 +63,7 @@ Phases execute in numeric order: 1 → 2
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Scaffold & Audit | 7/11 | In progress | - |
+| 1. Scaffold & Audit | 8/11 | In progress | - |
 | 2. Synthesise & Strategise | 0/TBD | Not started | - |
 
 ## Future Milestones (informational — not mapped)
