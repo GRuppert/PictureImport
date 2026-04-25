@@ -107,13 +107,13 @@ Each v1 requirement maps to exactly one phase.
 | RPT-02 | Phase 2 | Pending |
 | RPT-03 | Phase 1 | Pending |
 | RPT-04 | Phase 2 | Pending |
-| RPT-05 | Phase 1 | Pending |
+| RPT-05 | Phase 1 | Complete |
 | SCOPE-01 | Phase 1 | Pending |
 | SCOPE-02 | Phase 1 | Pending |
 | CLS-01 | Phase 1 | Pending |
-| CLS-02 | Phase 1 | Pending |
-| CLS-03 | Phase 1 | Pending |
-| CLS-04 | Phase 1 | Pending |
+| CLS-02 | Phase 1 | Complete |
+| CLS-03 | Phase 1 | Complete |
+| CLS-04 | Phase 1 | Complete |
 | AUD-01 | Phase 1 | Pending |
 | AUD-02 | Phase 1 | Pending |
 | AUD-03 | Phase 1 | Pending |

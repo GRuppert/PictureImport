@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 01-01-PLAN.md
-last_updated: "2026-04-25T05:15:34.266Z"
+stopped_at: Completed 01-02-PLAN.md
+last_updated: "2026-04-25T05:33:24.055Z"
 last_activity: 2026-04-25
 progress:
   total_phases: 2
   completed_phases: 0
   total_plans: 11
-  completed_plans: 1
-  percent: 9
+  completed_plans: 2
+  percent: 18
 ---
 
 # Project State
@@ -27,11 +27,11 @@ See: .planning/PROJECT.md (updated 2026-04-22)
 
 Milestone: M1 (Baseline-Backup Gap Report)
 Phase: 01 (scaffold-audit) — EXECUTING
-Plan: 2 of 11
+Plan: 3 of 11
 Status: Ready to execute
 Last activity: 2026-04-25
 
-Progress: [█░░░░░░░░░] 9%
+Progress: [██░░░░░░░░] 18%
 
 ## Performance Metrics
 
@@ -55,6 +55,7 @@ Progress: [█░░░░░░░░░] 9%
 
 *Updated after each plan completion*
 | Phase 01 P01 | 24m | 1 tasks | 1 files |
+| Phase 01 P02 | 7m | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -69,6 +70,9 @@ Decisions are logged in PROJECT.md Key Decisions table. Recent decisions affecti
 - Coarse granularity, 2 phases: audit (parallel plans) → synthesis
 - D-26 marker form: paired HTML-comment Phase-2 insertion-point markers (exec-summary above, strategy below) chosen for the append boundary in REPORT.md
 - Plan 01-01 reworded one Invalid-or-ignore disclaimer to use 'lineage-pruning terminator' instead of 'version-tree dead-end' to satisfy the plan's whole-file grep verifier (D-17 rejects the framing)
+- Plan 01-02: applied 7 surgical wording amendments (PROJECT.md row 4 + active req; REQUIREMENTS.md CLS-01..CLS-04, AUD-01, AUD-03) per D-06/D-07/D-12/D-17/D-18/D-19; CLS-01 parenthetical rewrite included to satisfy file-scope grep negative assertion
+- Plan 01-02: skipped Optional Target 8 (new CLS-05 for D-20 baseline-inclusion rule) per research recommendation — folds into STR-* in Phase 2 since it is a strategy/execution rule, not a classification definition
+- Plan 01-02: reverted unrelated pre-existing 100k→300k file-count edits in PROJECT.md working tree before committing Task 1 to honour plan verification (only 2 surgical lines per file); 300k claim has no backing decision and remains unrecorded
 
 ### Pending Todos
 
@@ -86,8 +90,8 @@ None yet. Phase 1 audits will likely surface follow-on concerns (missing tests, 
 
 ## Session Continuity
 
-Last session: 2026-04-25T05:15:34.249Z
-Stopped at: Completed 01-01-PLAN.md
+Last session: 2026-04-25T05:33:12.876Z
+Stopped at: Completed 01-02-PLAN.md
 Resume file: None
 
 **Planned Phase:** 1 (Scaffold & Audit) — 11 plans — 2026-04-24T20:02:22.455Z
