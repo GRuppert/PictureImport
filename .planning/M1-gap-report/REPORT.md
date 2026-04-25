@@ -74,7 +74,40 @@ Each AUD-XX subsection uses a consistent template *(D-27)*: short prose "what th
 
 ### AUD-01: Hashing
 
-<!-- AUD-01-BODY -->
+Content-hashing in the current codebase produces three distinct MD5 values per media file — whole-file (`fullHash`), pixel/payload-only (`mediaHash`), and EXIF-segment-only (`exifHash`) — dispatched by format through `MediaFileHash.getHash(File)` and format-specific `readDigest` implementations (`JPGHash`, `TIFFHash`, `MP4Hash`). Two of the three values have persistence slots in the schema; one is computed but dropped on the floor. The identity is **distributed by design** across the existing schema, not collapsed into a single column. *(D-01, D-02)*
+
+**Present:**
+- Three-hash carrier `ImageDTO` exposes `mediaHash`, `exifHash`, `fullHash` as separate fields — `src/main/java/org/nyusziful/pictureorganizer/DTO/ImageDTO.java:11-13`.
+- Whole-file MD5 (`fullHash`) computed via `DigestInputStream` on file content — `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java:144` (`MediaFileHash#compute`, `imageDTO.fullHash = processHash(md5Digest.digest());`).
+- Pixel/payload MD5 (`mediaHash`) via per-type dispatch (`TIFF` / `JPG` / `MP4` → `readDigest`) — `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java:163-185` (`MediaFileHash#getDigest`).
+- JPEG EXIF-segment MD5 (`exifHash`) computed inside `JPGHash.readDigest` — `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java:519` (`imageDTO.exifHash = MediaFileHash.processHash(digest);`, method head at `:481`).
+- TIFF/RAW pixel-matrix MD5 via IFD `StripOffsets` / `TileOffsets` pointer walk — `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:355` (`TIFFHash#readDigest` wrapper); pointer extraction at `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:29-155` (`TIFFHash#getPointers`).
+- MP4 `mdat` atom MD5 via box-walk over the byte buffer — `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MP4Hash.java:39-100` (`MP4Hash#readDigest`).
+- `fullHash` persistence slot — `MediaFileVersion.filehash` column, annotated at `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java:23-24`.
+- `mediaHash` persistence slot — `Image.odid` column with `@UniqueConstraint(columnNames = {"odid", "type"})` at `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/Image.java:14-25` (column declaration at `:24`).
+- Raw EXIF bytes persisted as a `byte[]` blob — `Image.orig_exif` at `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/Image.java:60-61` — so `exifHash` could be derived from `orig_exif` without re-parsing.
+- Import path wires `fullHash` + `mediaHash` correctly — `MediaFileInstanceService.readMediaFileInstance` computes the hashes via `MediaFileHash.getHash(filePath.toFile())` at `src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileInstanceService.java:398`, constructs `Image(imageDTO.mediaHash, …)` at `:405`, and passes `imageDTO.fullHash` to `MediaFileVersion` via `MediaFileVersionService.createMediaFileVersion` at `:428`.
+- CLI `HashToFile` writes both `mediaHash` and `exifHash` per file to a text file — `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/HashToFile.java:19` — a parallel out-of-band provenance record (ties into the DB-durability risk surfaced in AUD-06).
+- Hash-cache keyed on `(canonicalPath, lastModified, size)` so repeat reads do not re-hash unchanged files — `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java:75-120` (`MediaFileHash#keyFor` / `getHash` / `compute`).
+- `EMPTYHASH` sentinel constant for files that fail to hash — `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MediaFileHash.java:26`.
+
+**Missing:**
+- `exifHash` is computed but never persisted. `exifHash` appears in only four call sites under `src/main/java`: `DTO/ImageDTO.java:12` (DTO field), `Service/Hash/JPGHash.java:519` (assignment), `Service/Hash/HashToFile.java:19` (CLI text-file dump), and `Service/Hash/VerifyHash.java:36` (CLI compare). None of these write to a DB column, and no entity carries an `exif_hash` column (verified against the canonical current schema `src/main/resources/SQL/EmplyTables20231217.sql`). Closure per **D-12**: add a persistence column on `Image` (or equivalent) populated from `ImageDTO.exifHash` at the same point where `odid` is written — the computed value already flows through `ImageDTO`, so the gap is a single write-path assignment + schema column + `persistence.xml` class registration if a new entity is introduced.
+- No persisted `metaHash`. Per CONTEXT.md **D-01**, `metaHash` is listed alongside `exifHash` as "not currently persisted — real gap". Grep of `src/main/java` for `metaHash` returns zero matches. `DAL/Entity/MetaData.java` is commented-out dead code (the `@Entity` / `@Table` annotations are wrapped in `/* … */` at lines 6–9) — not a gap closure.
+- Descendent-signal case not implemented per **D-12**: behaviour when `metaHash` changes but `Image.odid` (mediaHash) stays constant — the EXIF-rewrite-only signal for Descendent detection — is not branched on anywhere in `MediaFileInstanceService.readMediaFileInstance` (`src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileInstanceService.java:398-433`). Flag as Missing; closure is Phase 2 Strategy.
+- `MediaFileVersion.equals` compares only `filehash + size` in the unsaved-version fallback branch — `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java:101-106`. It does NOT respect the distributed identity (no traversal to `Image.odid` or to a future `exifHash` column). Two unsaved versions of different `MediaFile`s with coincident `filehash + size` return `equals == true`. Flagged by the author via `//TODO for broken files this might be not ok` at line 105 — see **Broken** below for the excerpt. Closure per **D-01** / **D-12**: equality must traverse to `Image.odid` and (once persisted) `exifHash`.
+
+**Broken:**
+- **CONCERNS.md § Known Bugs → `MediaFileVersion.equals may collide for broken files`** — `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java:101-106`. For unsaved versions with `id == -1`, equality falls back to `filehash + size` only; two different `EMPTYHASH`-valued broken files of the same length return `equal`:
+
+  ```java
+  return getId() == other.getId()
+      || ((getId() == -1 || other.getId() == -1)
+          && (filehash != null && filehash.equals(other.filehash))
+          && size == other.size);//TODO for broken files this might be not ok
+  ```
+
+  Cross-lists to AUD-03 (the distributed-identity equals contract becomes a schema concern once an `exifHash` column is added).
 
 ### AUD-02: EXIF
 
