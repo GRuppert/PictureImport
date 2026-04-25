@@ -45,7 +45,7 @@ Each AUD-XX requirement is satisfied when the report contains a section auditing
 - [x] **AUD-02**: Audit of EXIF read/write (`ExifService`, `ExifReadWriteIMR`, `ExifReadWriteET`) — which EXIF fields are trustworthy as provenance evidence vs. which are rewritten by common editors; applicability to the Descendent and Invalid detection paths
 - [x] **AUD-03
 **: Audit of the version-tree schema and services (`MediaFile` / `MediaFileVersion` / `MediaFileInstance`, associated DAOs and services) — whether it can carry the 4-bin classification, a per-decision audit trail (TrackingEntity per D-19), a three-hash identity, and a trust-tier field without structural rework; what SQL/schema changes would be required (minimum: the missing `invalid_reason` enum column and `invalid_note` TEXT column per D-18)
-- [ ] **AUD-04**: Audit of the comparison / duplicate-listing views (`Service/Comparison`, `comparePanel.fxml`, `compareTableView.fxml`) — whether they are adequate for human-in-the-loop lineage review at scale, or what extensions are needed
+- [x] **AUD-04**: Audit of the comparison / duplicate-listing views (`Service/Comparison`, `comparePanel.fxml`, `compareTableView.fxml`) — whether they are adequate for human-in-the-loop lineage review at scale, or what extensions are needed
 - [ ] **AUD-05**: Audit of the rename / file-writing pipeline (`Service/Rename/RenameService`, `FileNameFactory`, `JPGHash.writeImageHash`/`addBackupExif`, `ExifReadWriteET` write paths) against the pitfalls-research rule that all file-writers must freeze during classification — enumerate every code path that could mutate a file in the library
 - [ ] **AUD-06**: Audit of known scale blockers against the eventual ~100k-file / few-TB scan: persistence (`CRUDDAOImpHib` commit-per-call, EAGER fetches on `MediaFileVersion`, O(n²) queries, `c3p0.unreturnedConnectionTimeout`, Hibernate DEBUG logging) — flag the subset that must land before any library-wide scan is attempted, cross-referenced to `.planning/codebase/CONCERNS.md`
 - [ ] **AUD-07**: Audit of the UI / workflow path for the human-in-the-loop decisions: how candidates are surfaced, how decisions are recorded with an audit trail, how decision fatigue is managed, and what per-file classification UI (hinted at in CONCERNS.md as stub) would be needed
@@ -118,7 +118,7 @@ Each v1 requirement maps to exactly one phase.
 | AUD-01 | Phase 1 | Complete |
 | AUD-02 | Phase 1 | Complete |
 | AUD-03 | Phase 1 | Pending |
-| AUD-04 | Phase 1 | Pending |
+| AUD-04 | Phase 1 | Complete |
 | AUD-05 | Phase 1 | Pending |
 | AUD-06 | Phase 1 | Pending |
 | AUD-07 | Phase 1 | Pending |

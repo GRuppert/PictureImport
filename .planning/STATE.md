@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 01-05-PLAN.md
+stopped_at: Completed 01-06-PLAN.md
 last_updated: "2026-04-25T06:14:02.903Z"
 last_activity: 2026-04-25
 progress:
   total_phases: 2
   completed_phases: 0
   total_plans: 11
-  completed_plans: 5
-  percent: 45
+  completed_plans: 6
+  percent: 55
 ---
 
 # Project State
@@ -27,11 +27,11 @@ See: .planning/PROJECT.md (updated 2026-04-22)
 
 Milestone: M1 (Baseline-Backup Gap Report)
 Phase: 01 (scaffold-audit) — EXECUTING
-Plan: 5 of 11
+Plan: 6 of 11
 Status: Ready to execute
 Last activity: 2026-04-25
 
-Progress: [█████░░░░░] 45%
+Progress: [██████░░░░] 55%
 
 ## Performance Metrics
 
@@ -59,6 +59,7 @@ Progress: [█████░░░░░] 45%
 | Phase 01 P03 | 12m | 1 tasks | 1 files |
 | Phase 01 P04 | 9m | 1 tasks | 1 files |
 | Phase 01 P05 | 6m | 1 tasks | 1 files |
+| Phase 01 P06 | 10m | 1 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -80,6 +81,7 @@ Decisions are logged in PROJECT.md Key Decisions table. Recent decisions affecti
 - Plan 01-03: open question for Phase 2 — exifHash persistence column belongs on MediaFileVersion (not Image), because the Descendent-signal use-case (metaHash≠odid) needs per-version values. Recommendation captured in 01-03-SUMMARY.md, decision deferred to STR-*
 - Plan 01-04: AUD-02 body populated with 33 path:line citations; trusted vs likely-rewritten field split per D-13; AUD-05 freeze-set handoff list assembled per D-15 (ExifReadWriteET#updateExif as live capture-timestamp writer with -overwrite_original; ExifService#addXmpHistoryEvent as file-mutation writer when no sidecar; ExifReadWriteET#createXmp explicitly NOT a freeze-set member). JPGHash.writeImageHash/writeXmpIntegrity/addBackupExif noted as Missing-in-code GOV-02 affordance per D-25 (NOT M1 action item). All anchors verified verbatim — no path#method drift fallback required.
 - Plan 01-05: AUD-03 body populated with 12 distinct path:line anchors covering 4-bin capacity, three-hash slots (D-01), TrackingEntity audit (D-19), invalid_reason+invalid_note Missing per D-18, Image (odid,type) vs DB (odid,type,valid) drift flagged for Open Questions/Phase 2 authority resolution. JPGHash writeback noted as Missing-in-code GOV-02 affordance per D-25 (NOT M1).
+- Plan 01-06: AUD-04 body populated with 25+ path:line/FXML citations. Merge-metadata absence framed as decision-not-gap per D-08 (NOT a Missing item). Invalid-flag filtering and cross-drive byte-healthy alternative view both flagged Missing per D-22/D-23 (closure = Phase 2 Strategy). Filename-first pair semantics in ComparePanelController flagged as architectural limitation (filename-embedded iID/dID/odID via FileNameFactory.getV at :45 means files not yet renamed to V5/V6 drop into singles bucket via null-guards at :64/:70/:74). Anchor refinements vs plan: ComparePanelController initialize span widened to :49-110, commonProperties calls relocated to :51-53 (live inside initialize, not readsDirectoryToComparableMediaFile at :42-47).
 
 ### Pending Todos
 
@@ -98,7 +100,7 @@ None yet. Phase 1 audits will likely surface follow-on concerns (missing tests, 
 ## Session Continuity
 
 Last session: 2026-04-25T06:14:02.890Z
-Stopped at: Completed 01-05-PLAN.md
+Stopped at: Completed 01-06-PLAN.md
 Resume file: None
 
 **Planned Phase:** 1 (Scaffold & Audit) — 11 plans — 2026-04-24T20:02:22.455Z
