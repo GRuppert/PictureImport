@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 01-03-PLAN.md
-last_updated: "2026-04-25T05:45:00.000Z"
+stopped_at: Completed 01-04-PLAN.md
+last_updated: "2026-04-25T05:50:00.000Z"
 last_activity: 2026-04-25
 progress:
   total_phases: 2
   completed_phases: 0
   total_plans: 11
-  completed_plans: 3
-  percent: 27
+  completed_plans: 4
+  percent: 36
 ---
 
 # Project State
@@ -31,7 +31,7 @@ Plan: 4 of 11
 Status: Ready to execute
 Last activity: 2026-04-25
 
-Progress: [███░░░░░░░] 27%
+Progress: [████░░░░░░] 36%
 
 ## Performance Metrics
 
@@ -57,6 +57,7 @@ Progress: [███░░░░░░░] 27%
 | Phase 01 P01 | 24m | 1 tasks | 1 files |
 | Phase 01 P02 | 7m | 2 tasks | 2 files |
 | Phase 01 P03 | 12m | 1 tasks | 1 files |
+| Phase 01 P04 | 9m | 1 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -76,6 +77,7 @@ Decisions are logged in PROJECT.md Key Decisions table. Recent decisions affecti
 - Plan 01-02: reverted unrelated pre-existing 100k→300k file-count edits in PROJECT.md working tree before committing Task 1 to honour plan verification (only 2 surgical lines per file); 300k claim has no backing decision and remains unrecorded
 - Plan 01-03: AUD-01 body populated with 17 path:line citations and a 4-line MediaFileVersion.equals excerpt (current source form preserved over plan-template sketch — keeps the audit honest about what AUD-03 will see)
 - Plan 01-03: open question for Phase 2 — exifHash persistence column belongs on MediaFileVersion (not Image), because the Descendent-signal use-case (metaHash≠odid) needs per-version values. Recommendation captured in 01-03-SUMMARY.md, decision deferred to STR-*
+- Plan 01-04: AUD-02 body populated with 33 path:line citations; trusted vs likely-rewritten field split per D-13; AUD-05 freeze-set handoff list assembled per D-15 (ExifReadWriteET#updateExif as live capture-timestamp writer with -overwrite_original; ExifService#addXmpHistoryEvent as file-mutation writer when no sidecar; ExifReadWriteET#createXmp explicitly NOT a freeze-set member). JPGHash.writeImageHash/writeXmpIntegrity/addBackupExif noted as Missing-in-code GOV-02 affordance per D-25 (NOT M1 action item). All anchors verified verbatim — no path#method drift fallback required.
 
 ### Pending Todos
 
@@ -93,8 +95,8 @@ None yet. Phase 1 audits will likely surface follow-on concerns (missing tests, 
 
 ## Session Continuity
 
-Last session: 2026-04-25T05:45:00.000Z
-Stopped at: Completed 01-03-PLAN.md
+Last session: 2026-04-25T05:50:00.000Z
+Stopped at: Completed 01-04-PLAN.md
 Resume file: None
 
 **Planned Phase:** 1 (Scaffold & Audit) — 11 plans — 2026-04-24T20:02:22.455Z

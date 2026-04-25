@@ -33,7 +33,7 @@ Plans:
 - [ ] 01-01-PLAN.md — Scaffold REPORT.md: H1, Phase-2 markers, Scope, Classification Scheme, 8 AUD sentinel stubs, Open Questions stub (Wave 1)
 - [x] 01-02-PLAN.md — Surgical wording amendments to PROJECT.md and REQUIREMENTS.md (CLS-01..CLS-04, AUD-01, AUD-03) per D-06/D-07/D-12/D-17/D-18/D-19 (Wave 1)
 - [x] 01-03-PLAN.md — AUD-01 Hashing: distributed three-hash identity, exifHash persistence gap, equals-broken-files defect (Wave 2)
-- [ ] 01-04-PLAN.md — AUD-02 EXIF: trusted vs rewritten read fields, ExifTool writeback freeze-set member, JPGHash.writeImageHash latent affordance (Wave 2)
+- [x] 01-04-PLAN.md — AUD-02 EXIF: trusted vs rewritten read fields, ExifTool writeback freeze-set member, JPGHash.writeImageHash latent affordance (Wave 2)
 - [ ] 01-05-PLAN.md — AUD-03 Schema: 4-bin capacity, TrackingEntity audit, missing invalid_reason/invalid_note columns, (odid, type, valid) drift (Wave 2)
 - [ ] 01-06-PLAN.md — AUD-04 Comparison: MATCH/DISTINCT/MIX surface, Invalid-filter gap, cross-drive alternative view gap, merge-metadata is decision-not-gap (Wave 2)
 - [ ] 01-07-PLAN.md — AUD-05 Rename & Writers: writer-freeze set (13 rows), classification-lock missing, Files.move non-atomicity (Wave 2)
@@ -63,7 +63,7 @@ Phases execute in numeric order: 1 → 2
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Scaffold & Audit | 3/11 | In progress | - |
+| 1. Scaffold & Audit | 4/11 | In progress | - |
 | 2. Synthesise & Strategise | 0/TBD | Not started | - |
 
 ## Future Milestones (informational — not mapped)
