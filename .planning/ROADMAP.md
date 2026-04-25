@@ -63,7 +63,7 @@ Phases execute in numeric order: 1 → 2
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Scaffold & Audit | 8/11 | In progress | - |
+| 1. Scaffold & Audit | 10/11 | In progress | - |
 | 2. Synthesise & Strategise | 0/TBD | Not started | - |
 
 ## Future Milestones (informational — not mapped)

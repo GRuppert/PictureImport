@@ -52,7 +52,8 @@ Each AUD-XX requirement is satisfied when the report contains a section auditing
 **: Audit of known scale blockers against the eventual ~100k-file / few-TB scan: persistence (`CRUDDAOImpHib` commit-per-call, EAGER fetches on `MediaFileVersion`, O(n²) queries, `c3p0.unreturnedConnectionTimeout`, Hibernate DEBUG logging) — flag the subset that must land before any library-wide scan is attempted, cross-referenced to `.planning/codebase/CONCERNS.md`
 - [x] **AUD-07
 **: Audit of the UI / workflow path for the human-in-the-loop decisions: how candidates are surfaced, how decisions are recorded with an audit trail, how decision fatigue is managed, and what per-file classification UI (hinted at in CONCERNS.md as stub) would be needed
-- [ ] **AUD-08**: Audit of integrity-check and file-parsing code (`JPGHash.checkIntegrity` and peers) against the three-way Invalid split — specifically flagging the `TIFFHash` MakerNote TODO branch and any parser paths that would false-positive Invalid on legitimate camera output
+- [x] **AUD-08
+**: Audit of integrity-check and file-parsing code (`JPGHash.checkIntegrity` and peers) against the three-way Invalid split — specifically flagging the `TIFFHash` MakerNote TODO branch and any parser paths that would false-positive Invalid on legitimate camera output
 
 ### Strategy Recommendations
 
@@ -125,7 +126,7 @@ Each v1 requirement maps to exactly one phase.
 | AUD-05 | Phase 1 | Pending |
 | AUD-06 | Phase 1 | Complete |
 | AUD-07 | Phase 1 | Pending |
-| AUD-08 | Phase 1 | Pending |
+| AUD-08 | Phase 1 | Complete |
 | STR-01 | Phase 2 | Pending |
 | STR-02 | Phase 2 | Pending |
 | STR-03 | Phase 2 | Pending |
