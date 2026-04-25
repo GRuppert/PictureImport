@@ -310,7 +310,32 @@ Note on commit messages: per project memory, terse commit messages on the versio
 
 ### AUD-08: Integrity & Parsing
 
-<!-- AUD-08-BODY -->
+Integrity-check and file-parsing code in the current codebase live alongside the hashing pipeline (`Service/Hash/`). `JPGHash#checkIntegrity` walks JPEG segments and validates contiguity (each segment's `startAddress` matches the previous segment's end, total length matches file length). `TIFFHash#readIFDirectory` walks TIFF/RAW IFD structures with a whitelist of recognised SubIFD tag IDs. `MP4Hash#readDigest` walks MP4 atoms to find and digest the `mdat` payload. Unknown formats fail at `ExifReadWriteIMR#readDrew` with `ImageProcessingException("File format could not be determined")`. Per **D-17**, the three failure modes — stripped metadata, damaged metadata, truncation — are **detection sources for one `MediaFileVersion.invalid` flag**, with the source captured via the `invalid_reason` enum per **D-18** (missing today — see AUD-03). They are NOT three separate classification bins.
+
+**Present:**
+- JPEG integrity check — `JPGHash#checkIntegrity` walks segments and validates `addressFromPrevious == segment.getStartAddress()` plus total length matches file length — `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java:88-105`.
+- JPEG segment scanner — `JPGHash#scan(BufferedInputStream, JPEGMediaFileStruct)` tolerates padding 0x00 bytes at `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/JPGHash.java:420-423`; detects bad bytestuffing at `:380-382`; emits warnings on strange markers.
+- TIFF/RAW IFD walker — `TIFFHash#readIFDirectory` recursive, with a whitelist of known SubIFD tag IDs at `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:216-234`: 330 SubIFD, 34665 Exif IFD, 34853 GPS, **37500 MakerNote** (see Broken), 37724 Photoshop DocumentData, 40965 InteropOffset, 50740 MakerNote (variant), 50828 DNG OriginalRaw, 50933 ProfileIFD.
+- TIFF pixel-matrix hash — `TIFFHash#getPointers` hashes stripe + tile image data via `StripOffsets` / `TileOffsets` at `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:29-155`.
+- MP4 `mdat` walker — `MP4Hash#readDigest` handles `largesize` + until-EOF conventions at `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MP4Hash.java:58-66`.
+- Format dispatcher — `ExifReadWriteIMR#readDrew` throws `ImageProcessingException("File format could not be determined")` on unknown extension at `src/main/java/org/nyusziful/pictureorganizer/Service/ExifUtils/ExifReadWriteIMR.java:380`. Surfaces unparseable files as errors; a caller can map this to `invalid_reason = other` or `manual` once **D-18**'s enum column exists.
+
+**Missing:**
+- **No integrity-check wired to `MediaFileVersion.invalid`.** Grep of `checkIntegrity` inside `pictureorganizer.**` returns only self-references in `JPGHash.java` (`:74` commented-out call site, `:88-93` definitions, `:150` `addBackupExif` post-write check). No caller in `MediaFileInstanceService#readMediaFileInstance` (`src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileInstanceService.java:368-375`) gates the `invalid` flag on `checkIntegrity`'s return value. Closure = Phase 2 Strategy (hook into the import pipeline, or into a verify pass).
+- **No `invalid_reason` auto-population** even where detection sources exist (stripped metadata = EXIF parse empty; damaged metadata = `JPGHash#checkIntegrity` returns `false`; truncated = reader hits EOF early — e.g. `MP4Hash#readDigest` "File ended unexpectedly" at `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/MP4Hash.java:72,78`). Blocked on AUD-03 — the column does not exist yet. Once the column lands per **D-18**, the detection sources listed above become natural feeders for `stripped / damaged / truncated / other`.
+- **No equivalent integrity check for TIFF/RAW/MP4.** `JPGHash#checkIntegrity` is JPEG-specific; no `TIFFHash#checkIntegrity` / `MP4Hash#checkIntegrity` exists (grep confirmed). TIFF/RAW integrity would require IFD-link validation + stripe/tile-offset bounds-check; MP4 integrity would require atom-tree validation + `mdat` size bounds. Closure = Phase 2 Strategy.
+
+**Broken:**
+- **CONCERNS.md § Fragile Areas → `TIFFHash with "kills it" TODO on MakerNote`** — `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:224-225`:
+
+  ```
+  //TODO kills it
+  if (ifdTag.tagId == 37500 ) recognizedSubDirs.add(ifdTag); //MakerNote
+  ```
+
+  When MakerNote (tag 37500) is added to `recognizedSubDirs`, the subsequent `readSubDirectories(recognizedSubDirs, …)` recursion dispatches into the MakerNote structure, which has non-standard offset semantics (vendor-specific, often positional-offset-encoded relative to the MakerNote start rather than the TIFF header). The recursion blows up — a `NoSuchElementException` or analogous parse error — producing **false-`Invalid` classification on legitimate camera output** (ARW / NEF / CR2 from makers whose MakerNote format does not match standard TIFF SubIFD semantics). Per **D-17**, this is retained as the primary AUD-08 code defect (citation form: `path:line` + TODO, never "per Pitfall N"). Closure direction for Phase 2 Strategy: detect MakerNote specially; skip the recursion or implement a vendor-aware parser; at minimum, do NOT flip the row's `invalid` flag on MakerNote parse failure — that would feed `invalid_reason` per **D-18** with a false `damaged` source.
+- `TIFFHash` also carries debug scaffolding — `System.out.println("!!!!!!!!!!" + ifdTag.count + " " + ifdTag.offset);` at `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:236` for tag 50972 (RawImageDigest). Log noise, not a correctness bug.
+- CONCERNS.md § Test Coverage Gaps → `Hash tests do not cover the TIFF MakerNote edge case` — `src/test/java/org/nyusziful/pictureorganizer/Service/Hash/HashTest.java` / `JPGHashTest.java`. No regression coverage; explains why the MakerNote crash has survived.
 
 ## Open Questions
 
