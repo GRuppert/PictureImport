@@ -239,7 +239,40 @@ The rename / file-writing pipeline spans `Service/Rename/` (`RenameService`, `Fi
 
 ### AUD-06: Scale Blockers
 
-<!-- AUD-06-BODY -->
+Known scale blockers against the eventual ~100k-file / few-TB scan. This subsection cross-references specific items from `.planning/codebase/CONCERNS.md` by name (per Phase 1 Success Criterion 5), and flags the subset that must land before any library-wide scan is attempted. DB-only provenance is listed alongside the scale items as a pre-baseline-trust durability risk per **D-24** / **D-25** — acknowledged, NOT remediated in M1.
+
+**Present — scale blockers in the current codebase (CONCERNS.md cross-references):**
+
+1. **`EAGER fetch` on `MediaFileVersion` relations** — CONCERNS.md § Performance Bottlenecks → `EAGER fetch on MediaFileVersion relations`. Three `FetchType.EAGER` associations on `MediaFileVersion`: `parent` at `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java:29-31`, `mediaFile` at `:33-35`, `media` (`@OneToMany`) at `:55-56`. Plus `MediaFileInstance` has `folder` / `mediaFile` / `mediaFileVersion` all EAGER at `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileInstance.java:26-44`, and `MediaFile#mainMediaFile` EAGER at `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFile.java:19-21`. Combined N+1 amplifier on tree walks.
+2. **`CRUDDAOImpHib` commit-per-call** — CONCERNS.md § Performance Bottlenecks → `Per-entity transaction commit / close on every DAO call`. Every `getById` / `persist` / `merge` / `delete` commits + closes the `EntityManager` unless `batch=true` is passed. Anchors: `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/CRUDDAOImpHib.java:30-52` (getAll), `:61-81` (getById), `:120-138` (persist), `:146-167` (merge), `:190-209` (delete). A 100k-file scan with per-file DAO calls = 100k transactions; at ~10 ms each that is 17 minutes of pure transaction overhead before any useful work.
+3. **`c3p0.unreturnedConnectionTimeout=2`** (seconds) — CONCERNS.md § Performance Bottlenecks → `c3p0.unreturnedConnectionTimeout=2 (seconds)`. Any operation holding a connection longer than 2 s loses it with a stack-trace dump. Anchor: `src/main/resources/c3p0.properties:3`, paired with `debugUnreturnedConnectionStackTraces=true` at `:2`. Hashing a 4K RAW file takes longer than 2 s routinely; ExifTool chunked writes take much longer.
+4. **Hibernate DEBUG/TRACE logging** — CONCERNS.md § Performance Bottlenecks → `Hibernate SQL logging left at DEBUG/TRACE`. Anchor: `src/main/resources/log4j2.xml:22-40`. Specifically: `org.hibernate.SQL` at `debug`, `org.hibernate.orm.jdbc.bind` at `trace`, `org.hibernate.stat` at `trace`, `org.hibernate.SQL_SLOW` at `trace`, `org.hibernate.cache` at `trace`, `com.mchange` at `DEBUG`. Every parameter bind is written to stdout and to the rolling `logAllfile.log`. Disk-space and serialization cost at 100k-file scale.
+5. **O(n²) `loadDirectoryVersions`** — CONCERNS.md § Performance Bottlenecks → `MediaGeneralDAOImplHib.loadDirectoryVersions is O(n²) over folders and versions`. Anchors: `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaGeneralDAOImplHib.java:72-116` (`loadDirectoryVersionStatus` pairwise `folders[i] × folders[j]` compare via `FolderSummaryDTO.compareWith`); `:119-232` (`loadDirectoryVersions` three-pass nested loops over `versionToParent`).
+
+**Additional scale items (CONCERNS.md Scaling Limits + research — cite via CONCERNS.md only, not by pitfall number):**
+
+6. **In-memory directory scan** — CONCERNS.md § Scaling Limits → `In-memory directory scan`. `MediaFileInstanceService#reOrganizeFilesInSubFolders` uses `Files.find(path, Integer.MAX_VALUE, …)` into a `HashSet<Path>` (designed approach in the commented body at `src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileInstanceService.java:242-244`). At multi-TB NAS scale, blows heap.
+7. **Single global `EntityManager` per singleton** — CONCERNS.md § Scaling Limits → `Single global EntityManager per singleton`. `src/main/java/org/nyusziful/pictureorganizer/DAL/JPAConnection.java:66-74` reuses a single EM across tasks; multi-threaded access races.
+8. **`TIFFHash#getPointers` single-piece branch** — `int bufferSize = Integer.MAX_VALUE; byte chunk[] = new byte[bufferSize];` at `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:95-107`. Allocates ~2 GB just to digest a typical ~30 MB RAW. The multi-piece branch at `:108-151` uses a 4 KB chunk correctly.
+9. **`ProgressLeakingTask` single-threaded** — CONCERNS.md § Scaling Limits. No resume checkpoint, no parallel-drive option. Anchor: `src/main/java/org/nyusziful/pictureorganizer/UI/ProgressLeakingTask.java`.
+
+**Baseline durability (DB-only provenance) per D-24 / D-25:**
+
+- Listed alongside the scale items as a pre-baseline-trust risk; **acknowledged, NOT remediated in M1**. If the MySQL DB is lost, the baseline loses not just hash values but classification state, `Invalid` flags (and their `invalid_reason` / `invalid_note` once added per AUD-03), lineage parent links, and `TrackingEntity` audit fields. Anchors: credentials hardcoded at `src/main/resources/META-INF/persistence.xml:32-33` (`picture` / `picture`), no backup layer in code, `hbm2ddl.auto=validate` does not protect content. Closure is tagged `GOV-*`, deferred per STR-05. Phase 2 Executive Summary names DB durability as part of the baseline-trust surface.
+
+**Missing:**
+- **No pre-baseline dry-run benchmark.** No 1%-sample / 1k-file trial-run tooling exists to extrapolate scan rate. Surface as Open Question under Phase 2 Strategy, not as a direct guard.
+- **No resumable checkpointing** in import / hash / scan tasks. A multi-day hash pass has no resume point; a mid-pass crash or disconnect loses position. Closure = Phase 2 Strategy scale-prep phase.
+
+**Broken:**
+- No Broken findings beyond the CONCERNS.md cross-references above. The scale items ARE the broken state; no separate in-code bug to add under this subsection.
+
+**Must-land-before-any-library-wide-scan subset (per ROADMAP.md Phase 1 Success Criterion 5):**
+
+- **Blocking (must land first):** #2 `CRUDDAOImpHib` commit-per-call, #3 `c3p0.unreturnedConnectionTimeout=2`, #8 `TIFFHash` 2 GB allocation (silent OOM on a subset of RAWs). These fail the scan outright.
+- **Serious but survivable:** #1 `EAGER fetch` on `MediaFileVersion`, #5 O(n²) `loadDirectoryVersions`. Degrade throughput 10–100× but the scan completes.
+- **Log noise / forensics cost:** #4 `Hibernate DEBUG`/TRACE — survivable at the cost of disk space.
+- **Architectural, longer horizon:** #6 in-memory directory scan, #7 single `EntityManager`, #9 single-threaded `ProgressLeakingTask` — closure in a separate phase; not blocking the first scan if scan is kept single-threaded.
 
 ### AUD-07: UI & Workflow
 
