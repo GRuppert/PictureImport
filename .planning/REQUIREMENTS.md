@@ -29,21 +29,21 @@ Each requirement is a falsifiable claim about the gap report artifact. "Done" me
 ### Classification Scheme Documented
 
 - [x] **CLS-01
-**: The report records the four classification bins and their roles: Original / Descendent / Invalid-or-ignore (version-tree dead-end) / Unknown
+**: The report records the four classification bins and their roles: Original / Descendent / Invalid-or-ignore (persisted fault finding) / Unknown
 - [x] **CLS-02
-**: The report captures the Original definition ("byte-identical to camera") together with documented device-class exceptions surfaced by research (in-camera HDR, iPhone Live Photos, iCloud "Optimize Storage", messenger re-encode) so that the gap report calls for a per-source-device trust tier
+**: The report captures the Original definition ("byte-identical to camera (device includes scanners, per D-06)") together with documented device-class exceptions surfaced by research (in-camera HDR, iPhone Live Photos, iCloud "Optimize Storage", messenger re-encode) so that the gap report calls for a per-source-device trust tier
 - [x] **CLS-03
-**: The report captures the Invalid-or-ignore role as a version-tree dead-end with two population sources (auto: unparseable / stripped / truncated; manual: failed-edit quarantine), and splits "broken" into the three distinct failure modes identified in research so detection routes each correctly
+**: The report captures the Invalid-or-ignore role as a persisted fault finding with two population sources (auto: unparseable / stripped / truncated; manual: failed-edit quarantine), and captures the detection-source via the invalid_reason enum (stripped / damaged / truncated / manual / other — per D-17, D-18) rather than as separate classification bins
 - [x] **CLS-04
-**: The report captures the partial-lineage tolerance: Original required per file, Leaf ideally known, middle ancestry may remain undecided — and explicitly flags that "Unknown" must be a persistent state, not collapsed into Original/Descendent under pressure
+**: The report captures the partial-lineage tolerance: Original required per file, Leaf(s) ideally known, middle ancestry may remain undecided — and explicitly flags that "Unknown" must be a persistent state, not collapsed into Original/Descendent under pressure
 
 ### Code Capability Audit
 
 Each AUD-XX requirement is satisfied when the report contains a section auditing that capability family against the baseline goal, with present / missing / broken findings, each anchored to source.
 
-- [ ] **AUD-01**: Audit of the content-hashing pipeline (`Service/Hash/MediaFileHash`, `JPGHash`, `TIFFHash`, `MP4Hash`) — what it currently computes, whether it distinguishes file-level / media-payload / EXIF hashes, and specifically whether `MediaFileVersion.filehash` as a single column is sufficient to carry a three-hash identity
+- [ ] **AUD-01**: Audit of the content-hashing pipeline (`Service/Hash/MediaFileHash`, `JPGHash`, `TIFFHash`, `MP4Hash`) — what it currently computes, whether it distinguishes file-level / media-payload / EXIF hashes, and specifically whether the distributed three-hash identity is correctly wired across `MediaFileVersion.filehash` (fullHash), `Image.odid` (mediaHash), and a currently-missing column for exifHash (per D-12)
 - [ ] **AUD-02**: Audit of EXIF read/write (`ExifService`, `ExifReadWriteIMR`, `ExifReadWriteET`) — which EXIF fields are trustworthy as provenance evidence vs. which are rewritten by common editors; applicability to the Descendent and Invalid detection paths
-- [ ] **AUD-03**: Audit of the version-tree schema and services (`MediaFile` / `MediaFileVersion` / `MediaFileInstance`, associated DAOs and services) — whether it can carry the 4-bin classification, a per-decision audit trail, a three-hash identity, and a trust-tier field without structural rework; what SQL/schema changes would be required
+- [ ] **AUD-03**: Audit of the version-tree schema and services (`MediaFile` / `MediaFileVersion` / `MediaFileInstance`, associated DAOs and services) — whether it can carry the 4-bin classification, a per-decision audit trail (TrackingEntity per D-19), a three-hash identity, and a trust-tier field without structural rework; what SQL/schema changes would be required (minimum: the missing `invalid_reason` enum column and `invalid_note` TEXT column per D-18)
 - [ ] **AUD-04**: Audit of the comparison / duplicate-listing views (`Service/Comparison`, `comparePanel.fxml`, `compareTableView.fxml`) — whether they are adequate for human-in-the-loop lineage review at scale, or what extensions are needed
 - [ ] **AUD-05**: Audit of the rename / file-writing pipeline (`Service/Rename/RenameService`, `FileNameFactory`, `JPGHash.writeImageHash`/`addBackupExif`, `ExifReadWriteET` write paths) against the pitfalls-research rule that all file-writers must freeze during classification — enumerate every code path that could mutate a file in the library
 - [ ] **AUD-06**: Audit of known scale blockers against the eventual ~100k-file / few-TB scan: persistence (`CRUDDAOImpHib` commit-per-call, EAGER fetches on `MediaFileVersion`, O(n²) queries, `c3p0.unreturnedConnectionTimeout`, Hibernate DEBUG logging) — flag the subset that must land before any library-wide scan is attempted, cross-referenced to `.planning/codebase/CONCERNS.md`
