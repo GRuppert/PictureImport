@@ -34,7 +34,7 @@ A JavaFX desktop application for organizing a personal multi-TB / ~100,000-file 
 - [ ] Report includes strategy recommendations for closing each gap (ordered, with rough scope for downstream phases)
 - [ ] Classification scheme captured in the report: **Original / Descendent / Invalid-or-ignore / Unknown**
 - [ ] "Original" definition captured and applied: byte-identical to the file as the camera wrote it
-- [ ] "Invalid-or-ignore" role captured: version-tree dead-end (auto from unparseable/stripped metadata; manual from failed edits)
+- [ ] "Invalid-or-ignore" role captured: fault finding (auto from unparseable/stripped metadata; manual from failed edits)
 - [ ] Acceptance of partial lineage captured: it is sufficient to identify the Original and ideally the Leaf; undecided middle ancestry is acceptable
 - [ ] Report stays inside the baseline scope — watcher service and file-level self-governance are noted only as "future, out of scope for this milestone"
 
@@ -76,7 +76,7 @@ A JavaFX desktop application for organizing a personal multi-TB / ~100,000-file 
 | Original = byte-identical to camera | Strongest provenance guarantee; any re-save, metadata rewrite or recompression breaks it — no ambiguity | — Pending |
 | Milestone 1 deliverable = written gap report (code + strategy, no data scan) | Align plan before touching the library; avoid premature work on 100k files | — Pending |
 | Report breadth = baseline only; watcher and self-governance deferred | Keep the milestone tight; future vision carried forward via Out of Scope notes, not roadmap noise | — Pending |
-| Classification set = Original / Descendent / Invalid-or-ignore / Unknown | "Invalid-or-ignore" is richer than "broken" — acts as a version-tree dead-end, populated both automatically and manually | — Pending |
+| Classification set = Original / Descendent / Invalid-or-ignore / Unknown | "Invalid-or-ignore" is richer than "broken" — persisted fault finding with lineage propagation (per D-17), populated both automatically and manually | — Pending |
 | North star = identify at least the Original per file, ideally the Leaf, with middle-lineage allowed undecided | Partial lineage is good enough if endpoints are known; dedup becomes possible once a verified instance exists on a drive | — Pending |
 | Descendent relationships need human verification, supported by automated comparison (image hash + EXIF diff) | System does heavy lifting, human adjudicates; automation-only would be brittle on divergent backups | — Pending |
 
