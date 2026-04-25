@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 01-02-PLAN.md
-last_updated: "2026-04-25T05:33:24.055Z"
+stopped_at: Completed 01-03-PLAN.md
+last_updated: "2026-04-25T05:45:00.000Z"
 last_activity: 2026-04-25
 progress:
   total_phases: 2
   completed_phases: 0
   total_plans: 11
-  completed_plans: 2
-  percent: 18
+  completed_plans: 3
+  percent: 27
 ---
 
 # Project State
@@ -27,11 +27,11 @@ See: .planning/PROJECT.md (updated 2026-04-22)
 
 Milestone: M1 (Baseline-Backup Gap Report)
 Phase: 01 (scaffold-audit) — EXECUTING
-Plan: 3 of 11
+Plan: 4 of 11
 Status: Ready to execute
 Last activity: 2026-04-25
 
-Progress: [██░░░░░░░░] 18%
+Progress: [███░░░░░░░] 27%
 
 ## Performance Metrics
 
@@ -56,6 +56,7 @@ Progress: [██░░░░░░░░] 18%
 *Updated after each plan completion*
 | Phase 01 P01 | 24m | 1 tasks | 1 files |
 | Phase 01 P02 | 7m | 2 tasks | 2 files |
+| Phase 01 P03 | 12m | 1 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -73,6 +74,8 @@ Decisions are logged in PROJECT.md Key Decisions table. Recent decisions affecti
 - Plan 01-02: applied 7 surgical wording amendments (PROJECT.md row 4 + active req; REQUIREMENTS.md CLS-01..CLS-04, AUD-01, AUD-03) per D-06/D-07/D-12/D-17/D-18/D-19; CLS-01 parenthetical rewrite included to satisfy file-scope grep negative assertion
 - Plan 01-02: skipped Optional Target 8 (new CLS-05 for D-20 baseline-inclusion rule) per research recommendation — folds into STR-* in Phase 2 since it is a strategy/execution rule, not a classification definition
 - Plan 01-02: reverted unrelated pre-existing 100k→300k file-count edits in PROJECT.md working tree before committing Task 1 to honour plan verification (only 2 surgical lines per file); 300k claim has no backing decision and remains unrecorded
+- Plan 01-03: AUD-01 body populated with 17 path:line citations and a 4-line MediaFileVersion.equals excerpt (current source form preserved over plan-template sketch — keeps the audit honest about what AUD-03 will see)
+- Plan 01-03: open question for Phase 2 — exifHash persistence column belongs on MediaFileVersion (not Image), because the Descendent-signal use-case (metaHash≠odid) needs per-version values. Recommendation captured in 01-03-SUMMARY.md, decision deferred to STR-*
 
 ### Pending Todos
 
@@ -90,8 +93,8 @@ None yet. Phase 1 audits will likely surface follow-on concerns (missing tests, 
 
 ## Session Continuity
 
-Last session: 2026-04-25T05:33:12.876Z
-Stopped at: Completed 01-02-PLAN.md
+Last session: 2026-04-25T05:45:00.000Z
+Stopped at: Completed 01-03-PLAN.md
 Resume file: None
 
 **Planned Phase:** 1 (Scaffold & Audit) — 11 plans — 2026-04-24T20:02:22.455Z

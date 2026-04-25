@@ -41,7 +41,7 @@ Each requirement is a falsifiable claim about the gap report artifact. "Done" me
 
 Each AUD-XX requirement is satisfied when the report contains a section auditing that capability family against the baseline goal, with present / missing / broken findings, each anchored to source.
 
-- [ ] **AUD-01**: Audit of the content-hashing pipeline (`Service/Hash/MediaFileHash`, `JPGHash`, `TIFFHash`, `MP4Hash`) — what it currently computes, whether it distinguishes file-level / media-payload / EXIF hashes, and specifically whether the distributed three-hash identity is correctly wired across `MediaFileVersion.filehash` (fullHash), `Image.odid` (mediaHash), and a currently-missing column for exifHash (per D-12)
+- [x] **AUD-01**: Audit of the content-hashing pipeline (`Service/Hash/MediaFileHash`, `JPGHash`, `TIFFHash`, `MP4Hash`) — what it currently computes, whether it distinguishes file-level / media-payload / EXIF hashes, and specifically whether the distributed three-hash identity is correctly wired across `MediaFileVersion.filehash` (fullHash), `Image.odid` (mediaHash), and a currently-missing column for exifHash (per D-12)
 - [ ] **AUD-02**: Audit of EXIF read/write (`ExifService`, `ExifReadWriteIMR`, `ExifReadWriteET`) — which EXIF fields are trustworthy as provenance evidence vs. which are rewritten by common editors; applicability to the Descendent and Invalid detection paths
 - [ ] **AUD-03**: Audit of the version-tree schema and services (`MediaFile` / `MediaFileVersion` / `MediaFileInstance`, associated DAOs and services) — whether it can carry the 4-bin classification, a per-decision audit trail (TrackingEntity per D-19), a three-hash identity, and a trust-tier field without structural rework; what SQL/schema changes would be required (minimum: the missing `invalid_reason` enum column and `invalid_note` TEXT column per D-18)
 - [ ] **AUD-04**: Audit of the comparison / duplicate-listing views (`Service/Comparison`, `comparePanel.fxml`, `compareTableView.fxml`) — whether they are adequate for human-in-the-loop lineage review at scale, or what extensions are needed
@@ -114,7 +114,7 @@ Each v1 requirement maps to exactly one phase.
 | CLS-02 | Phase 1 | Complete |
 | CLS-03 | Phase 1 | Complete |
 | CLS-04 | Phase 1 | Complete |
-| AUD-01 | Phase 1 | Pending |
+| AUD-01 | Phase 1 | Complete |
 | AUD-02 | Phase 1 | Pending |
 | AUD-03 | Phase 1 | Pending |
 | AUD-04 | Phase 1 | Pending |
