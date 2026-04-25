@@ -276,7 +276,37 @@ Known scale blockers against the eventual ~100k-file / few-TB scan. This subsect
 
 ### AUD-07: UI & Workflow
 
-<!-- AUD-07-BODY -->
+Human-in-the-loop workflow in the current codebase centres on `SummaryController`, which renders a Collision tree (directories where one `MediaFile` has more than one non-merged version) and a Version tree (parent-child edges from `MediaFileVersion.parent_id`) via JavaFX `TreeView`. Decision actions are attached as context menus on the `DirectorySummaryDTO` / `FolderSummaryDTO` / `FileSummaryDTO` tree cells. As of commit `5c29453`, the folder-level actions (`Set as original` / `Set as invalid` / `Set as Parent`) are fully wired and cycle-guarded. The file-level actions are stubs — the explicit M1-scope UX gap per **D-16**. Audit trail for every decision lives on `TrackingEntity` (`upddate` / `updater` on the row), which is sufficient per **D-19** — no append-only decision table is needed.
+
+Per Landmine 1 / CONVENTIONS.md, the `UI/Contoller/` package typo is preserved in every citation below.
+
+**Present:**
+- Collision tree surfaces directories where one `MediaFile` has more than one non-merged version — `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java:73-94`; populated by `MediaGeneralDAOImplHib#loadDirectoryVersionStatus` at `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaGeneralDAOImplHib.java:46-70`.
+- Version tree renders parent/child edges computed from `MediaFileVersion.parent_id` — `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java:119-133` (`updateVTree` + `addVTreeLevel`).
+- Folder-level decision actions fully wired (post commit `5c29453`):
+    - `Copy path to clipboard` — `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java:164-173`.
+    - `Set as original` — `:178-184` → `MediaFileVersionService#setAsOriginal(version, true)`.
+    - `Set as invalid` — `:186-192` → `setAsInvalid(version, true)`.
+    - `Set as Parent` — `:193-227` with ambiguity `JOptionPane.showMessageDialog` at `:199-200` when more than one version of a file exists in the folder.
+- Cycle-detection guard in `setParent` — `MediaFileVersion#isAncestor` at `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java:217-224` (loop-body fix in `5c29453` — the previous infinite loop is resolved).
+- Recorded audit trail for every row — `TrackingEntity` `upddate` / `updater` per **D-19**. Sufficient; no append-only `classification_decision` table needed.
+- Progress indicator — `MainController#initialize` binds `progressIndicator.progressProperty()` bidirectionally to `Progress.getInstance().getProgressProperty()` at `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/MainController.java:106-107`.
+
+**Missing:**
+- **`FileSummaryDTO` context-menu handlers missing — the locked M1-scope UX gap per D-16.** At `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java:226-233`, the `FileSummaryDTO` branch adds three `MenuItem`s (`"Set as original"`, `"Set as invalid"`, `"Set parent"`) WITHOUT any `setOnAction` handlers; a fallback `contextMenu.setOnAction` pops a debug `JOptionPane.showMessageDialog("Works on " + ids)` at `:232-234`. Clicking a file-level action does nothing useful. Closure per **D-23(a)**: wire real handlers mirroring the folder-level handlers at `:178-192`; add file-level version-set handling.
+- **No "trace lineage from this Invalid node" view** per **D-23(b)**. The Version tree renders the forest but has no `Invalid`-filtering affordance — a user cannot walk from an `Invalid` node through its descendents to find byte-healthy ancestors / siblings. Closure = Phase 2 Strategy.
+- **No "find byte-healthy alternatives across drives" cross-reference view** per **D-23(c)**. Cross-drive search is not implemented anywhere — grep `drive` under `Service/` shows no cross-drive lineage query (`DriveService` resolves a single local drive only). Closure = Phase 2 Strategy (may depend on AUD-04 comparison-view extension).
+- **No decision-fatigue management for the `Unknown` queue.** Per **D-07**, `Unknown` is an acceptable persistent state; nevertheless, a clustering UI (group by camera + date; surface genuinely ambiguous ones as single items) would reduce grind at library scale. Surface via CONCERNS.md / Phase 2 Strategy; do NOT frame as a guard against an advisory-only pitfall.
+- **No recorded reason for `setAsOriginal` / `setAsInvalid` / `setParent` decisions beyond `upddate` / `updater`.** Per **D-19** this is **by decision, not a gap** — note here for clarity; do NOT frame as Missing.
+
+**Broken:**
+- CONCERNS.md § Tech Debt → `Version tree — unfinished pieces`:
+    - `FileSummaryDTO` stub (same anchor as Missing item above — `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java:226-233`).
+    - `specificVersions` populated only on root nodes — `VersionTreeCell#updateItem` at `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java:255-258` calls `item.getSpecificVersions()` on child nodes where it returns empty, so tooltip "New Files:" section is always empty on non-root nodes. Degrades review quality; cross-lists to AUD-03 / AUD-04.
+    - Second parent-reconciliation pass lacks a `break` — `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaGeneralDAOImplHib.java:214-228`. Affects which parent is selected when multiple candidates exist — user sees last-match-wins behaviour that is inconsistent with the first-match-wins pattern used elsewhere.
+    - Debug scaffolding — `MediaGeneralDAOImplHib#main` at `:241-244` runs `loadDirectoryVersions(12)` against DEV DB; `WHATSNOW` scratchpad committed at repo root with captured Hibernate DEBUG/TRACE output. Both artefacts should go away once the feature is trusted.
+
+Note on commit messages: per project memory, terse commit messages on the version-tree feature (`b6bc686 "no clue"`, `93caa14 "…setting parent for Versions is missing"`) reflect the author's memory gap while integrating stale local changes — not a quality judgment on the diffs themselves. `b6bc686` in particular is the commit that took the version tree from roots-only to end-to-end navigable and fixed a real `getOrDefault` bug. Do not read these messages as "effectively unreviewed"; read CONCERNS.md § `Version tree — unfinished pieces` for the actual open items.
 
 ### AUD-08: Integrity & Parsing
 
