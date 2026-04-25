@@ -339,7 +339,25 @@ Integrity-check and file-parsing code in the current codebase live alongside the
 
 ## Open Questions
 
-<!-- OPEN-QUESTIONS-BODY -->
+Items this phase could not resolve from sources alone, or items the owner locked as future work. Phase 2 Strategy addresses the still-live ones under **STR-05**.
+
+1. *"Which hash does `MediaFileVersion.filehash` currently hold — `fullHash`, `mediaHash`, or `exifHash`?"* → **Resolved by Phase 1 research:** `fullHash`. Verified by reading `src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileInstanceService.java` at `readMediaFileInstance` — `imageDTO.fullHash` is the value passed to `MediaFileVersionService.createMediaFileVersion` (around `:428`), populating the `filehash` column on `MediaFileVersion`. Phase 2 may close this question immediately; it is listed here per the REQUIREMENTS.md STR-05 wording.
+
+2. *"Is the mediaHash identity key authoritative as `(odid, type)` or as `(odid, type, valid)`?"* → **Open.** Entity annotation at `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/Image.java:14-17` says `@UniqueConstraint(columnNames = {"odid", "type"})`. DB dump at `src/main/resources/SQL/EmplyTables20231217.sql:86` says `UNIQUE KEY ODID_UNIQUE (odid, type, valid)` — with `valid` as a third key column. Hibernate 6's `hbm2ddl.auto=validate` does not catch this drift (validates column presence and types only). **D-01** framed mediaHash identity as `(odid, type)`, but the DB currently enforces `(odid, type, valid)`. Cross-ref AUD-03 Missing. Resolution direction is a Phase 2 Strategy item — drop `valid` from the DB unique key, or add it to the entity annotation and adjust the D-01 framing.
+
+3. *"Is the sibling package `org.nyusziful.Main.*` (containing `ImportService`, `FolderWatchService`, `HashChecker`) intentionally outside the baseline-backup scope — a `GOV-*` prototype kept separate — or is it an accidental scope escape?"* → **Open.** Research confirmed that `org.nyusziful.Main.ImportService.java:127-130` wires `JPGHash.addBackupExif` + `JPGHash.writeImageHash` + `JPGHash.writeXmpIntegrity`, and `FolderWatchService.java:145` calls `JPGHash.hasImageHash`. These are the only live callers of the JPG writeback APIs that AUD-02 / AUD-05 flagged as unreachable inside `pictureorganizer.**`. Phase Boundary declared `pictureorganizer.**` as M1 scope, which keeps `org.nyusziful.Main.*` out — but if that scope is wrong, AUD-05's writer-freeze set is currently incomplete (D-15 surface extends into the sibling package). Owner confirmation required.
+
+4. *"Does any pre-Milestone-1 backup exist that could serve as an independent provenance reference in the event of DB loss during or after baseline?"* → **Open per D-25 / STR-05.** The DB is the sole source of classification state, `invalid` flags, lineage parent links, and `TrackingEntity` audit fields (per AUD-06 DB-durability cross-reference). If the DB is lost without an independent reference, the baseline loses its provenance. Any cold / offline / un-synced backup predating the tool's first run has epistemic value as an independent-substrate witness; any working-copy backup touched by this tool is the same substrate as the DB it mirrors.
+
+5. *"When should the Pitfalls 8–14 walkthrough resume?"* → **Deferred per D-11 / CONTEXT.md Open Threads.** Pitfalls 8 (in-place rewriting), 9 (perceptual hashing as lineage evidence), 10 (scale failures at 100k), 11 ("verified backup" without re-hashing), 12 ("Unknown" as permanent), 13 (no audit of human decisions), 14 (trust-the-substrate) remain in `.planning/research/PITFALLS.md` § Pending Owner Review as researcher hypotheses — advisory-only, NOT locked guards. Phase 2 Strategy can proceed with advisory-only routing (CONCERNS.md citations or Open Question flags where concrete concerns overlap); the owner may schedule the walkthrough when convenient. Not an M1 blocker.
+
+6. *"Is the `RenameService#getName` `Optional::get` at `:149` an NPE risk in scope for M1 reporting?"* → **Open (minor).** `mediaFileVersion.getMedia().stream().findFirst().get()` at `src/main/java/org/nyusziful/pictureorganizer/Service/Rename/RenameService.java:149` will NPE if a version has no `Media` row. Not a baseline-backup-path defect (rename operates post-classification, and a version without media would not reach rename), but worth flagging. Phase 2 Strategy can absorb or defer.
+
+7. *"Are Garmin FIT-tagged media present in the library?"* → **Open per STR-05.** `fit.jar` is bundled at `src/main/resources/fit.jar` (Garmin FIT SDK 2.0.20.16, system-scope per `pom.xml`) but grep of `src/main/java` returns no `import com.garmin` — the SDK is available but unused in production code. Future data-state audit item.
+
+8. *"What is the source-camera / source-device inventory of the real library?"* → **Open per v2 DATA-02.** Feeds per-device trust tiers (CLS-02 device-class exceptions). Not M1 scope.
+
+Additional items may be appended above by AUD plans 03–10 if their execution surfaces new unresolved questions; none are expected per research's "Missing" catalogs, but the subsection is the single canonical home for them.
 
 <!-- PHASE-2-STRATEGY-INSERTION-POINT -->
 <!-- Phase 2 writes the Strategy section here, below Open Questions.    -->
