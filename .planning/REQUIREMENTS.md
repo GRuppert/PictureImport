@@ -15,7 +15,7 @@ Each requirement is a falsifiable claim about the gap report artifact. "Done" me
 - [ ] **RPT-02**: The report is self-contained — a fresh reader gets a full picture without needing to cross-reference unrelated planning docs
 - [x] **RPT-03
 **: The report cites specific source files by `path:line` (or by method + file) for every claim about what the existing codebase does, does not do, or does incorrectly
-- [ ] **RPT-04**: The report opens with an executive summary answering in order: what the baseline end-state is, what already exists toward it, what's missing, and the shortest ordered path to close the gap
+- [x] **RPT-04**: The report opens with an executive summary answering in order: what the baseline end-state is, what already exists toward it, what's missing, and the shortest ordered path to close the gap
 - [x] **RPT-05
 **: The report references the Milestone 1 classification bins (Original / Descendent / Invalid-or-ignore / Unknown) exactly as locked in PROJECT.md — no silent redefinition
 
@@ -111,7 +111,7 @@ Each v1 requirement maps to exactly one phase.
 | RPT-01 | Phase 1 | Pending |
 | RPT-02 | Phase 2 | Pending |
 | RPT-03 | Phase 1 | Pending |
-| RPT-04 | Phase 2 | Pending |
+| RPT-04 | Phase 2 | Complete |
 | RPT-05 | Phase 1 | Complete |
 | SCOPE-01 | Phase 1 | Pending |
 | SCOPE-02 | Phase 1 | Pending |

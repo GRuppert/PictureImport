@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: verifying
-stopped_at: Phase 2 context gathered
-last_updated: "2026-04-25T20:59:36.159Z"
-last_activity: 2026-04-25
+status: executing
+stopped_at: Plan 02-01 complete
+last_updated: "2026-04-26T05:51:57Z"
+last_activity: 2026-04-26 -- Plan 02-01 complete (Exec Summary + AUD-06 Reassessment)
 progress:
   total_phases: 2
   completed_phases: 1
   total_plans: 14
-  completed_plans: 11
-  percent: 79
+  completed_plans: 12
+  percent: 86
 ---
 
 # Project State
@@ -21,17 +21,17 @@ progress:
 See: .planning/PROJECT.md (updated 2026-04-22)
 
 **Core value:** No original file is ever lost — for every file in the library, the system must make it possible to identify the original (byte-identical to how the camera wrote it) so that a trustworthy baseline backup is possible.
-**Current focus:** Phase 01 — scaffold-audit
+**Current focus:** Phase 02 — synthesise-strategise
 
 ## Current Position
 
 Milestone: M1 (Baseline-Backup Gap Report)
-Phase: 01 (scaffold-audit) — COMPLETE (11/11 plans, awaiting verification)
-Plan: 11 of 11
-Status: Phase complete — ready for /gsd-verify-phase or advance to Phase 2
-Last activity: 2026-04-25
+Phase: 02 (synthesise-strategise) — EXECUTING
+Plan: 2 of 3 (Wave 2 ready: 02-02 + 02-03 may run in parallel)
+Status: Executing Phase 02
+Last activity: 2026-04-26 -- Plan 02-01 complete (Exec Summary + AUD-06 Reassessment)
 
-Progress: [██████████] 100%
+Progress: [█████████░] 86%
 
 ## Performance Metrics
 
@@ -65,6 +65,7 @@ Progress: [██████████] 100%
 | Phase 01 P09 | 2m | 1 tasks | 1 files |
 | Phase 01 P10 | 13m | 1 tasks | 1 files |
 | Phase 01 P11 | 3m | 1 tasks | 1 files |
+| Phase 02 P01 | 26m | 2 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -92,6 +93,7 @@ Decisions are logged in PROJECT.md Key Decisions table. Recent decisions affecti
 - Plan 01-09: AUD-07 body populated with full Present/Missing/Broken catalog. FileSummaryDTO context-menu stub at SummaryController.java:226-233 named as the locked M1-scope UX gap per D-16. D-23 three Missing items surfaced: (a) file-level fault-flag handlers, (b) trace-lineage-from-Invalid view, (c) cross-drive byte-healthy alternative view (DriveService confirmed local-drive-only). TrackingEntity (D-19) phrased as 'by decision, not a gap' for audit-trail-beyond-upddate/updater. Pitfalls 12 and 13 not cited by number per D-11. UI/Contoller/ typo preserved verbatim (14 occurrences, zero leaks).
 - Plan 01-10: AUD-08 body populated; MakerNote false-Invalid code defect cited at TIFFHash.java:224-225 via path+TODO, never via 'Pitfall 6' (D-11/D-17). Three failure modes (stripped/damaged/truncated) framed as detection sources for ONE invalid flag with invalid_reason enum (D-18) capturing source, NOT three classification bins. MP4 truncation feeder anchored at MP4Hash.java:72,78 'File ended unexpectedly'. Phase 2 Strategy direction recorded: detect MakerNote specially, skip recursion or vendor-aware parser; do NOT flip invalid flag on MakerNote parse failure (avoids false damaged invalid_reason).
 - Plan 01-11: Open Questions populated with 8 numbered items — 1 resolved by research (filehash=fullHash via MediaFileInstanceService.java:428), 4 open owner-decision (D-01 (odid,type) vs DB (odid,type,valid) drift; org.nyusziful.Main.* sibling-package scope as the sole inflation risk for AUD-05's writer-freeze set; pre-M1 backup existence per D-25/STR-05; RenameService.java:149 NPE risk), 1 deferred (Pitfalls 8-14 walkthrough resumption per D-11), 2 future-milestone (Garmin FIT presence, source-camera inventory per v2 DATA-02). Item 5 is the one legitimate exception to D-11 pitfall-by-number ban — it names the walkthrough queue, not a guard. Single canonical Phase-2 STR-05 anchor established below `## Open Questions`; PHASE-2-STRATEGY-INSERTION-POINT marker preserved. All Phase-1 sentinels in REPORT.md now consumed (zero remaining).
+- Plan 02-01: Wrote ## Executive Summary (D-37 default — section-by-section ~1 paragraph per ROADMAP question) above PHASE-2-EXEC-SUMMARY-INSERTION-POINT and ## Strategy + ### Pitfall 10 / AUD-06 Reassessment (9-row verdict table per D-31; 5 Upgrade + 2 Demote + 1 Reject + 1 Subsume) below PHASE-2-STRATEGY-INSERTION-POINT. RPT-04 closed (the four ROADMAP questions verbatim as ### (a)/(b)/(c)/(d)); RPT-02 seeded with 9 inlined path:line citations + 9 AUD-XX (Missing|Broken|Present|#) refs for self-containment; STR-01 first concrete closure artifact landed (Reassessment table). Pitfall 11 cited only in explicit "rejected" framing per D-30 (2 hits, both rejection-framed). D-26 byte-unchanged honored: 8 AUD headings, 8 numbered Open Questions, 4 Phase-1 H2s, both insertion markers all intact. REPORT.md grew 364→412 lines (+48 net). Section (d) used prose-comma form for the category sequence; the literal arrow line is reserved for Plan 02-02. Wave 2 (02-02 + 02-03) unblocked.
 
 ### Pending Todos
 
@@ -109,9 +111,9 @@ None yet. Phase 1 audits will likely surface follow-on concerns (missing tests, 
 
 ## Session Continuity
 
-Last session: --stopped-at
-Stopped at: Phase 2 context gathered
-Resume file: --resume-file
+Last session: 2026-04-26T05:51:57Z
+Stopped at: Plan 02-01 complete (Exec Summary + AUD-06 Reassessment)
+Resume file: .planning/phases/02-synthesise-strategise/02-01-SUMMARY.md
 
 **Planned Phase:** 02 (synthesise-strategise) — 3 plans — 2026-04-25T20:59:36.149Z
-**Next action:** `/gsd-verify-phase 01` to verify phase goal achieved, or `/gsd-plan-phase 02` to plan Synthesise & Strategise.
+**Next action:** Wave 2 — execute Plan 02-02 (scale-prep / hashing / integrity / lineage + arrow line) and Plan 02-03 (classification / UI / dedup [v2] + Open Questions v2 framing) in parallel.
