@@ -59,7 +59,7 @@ Plans:
 Plans:
 - [x] 02-01-PLAN.md — Executive Summary (above top marker) + Pitfall 10 / AUD-06 Reassessment subsection (first Strategy subsection); Wave 1
 - [x] 02-02-PLAN.md — Strategy categories: scale-prep / hashing / integrity / lineage (4 of 7 STR-03 categories) + arrow ordering line; Wave 2
-- [ ] 02-03-PLAN.md — Strategy categories: classification / UI / dedup [v2] (remaining 3 of 7) + Future-Milestone Categories subsection in Open Questions; Wave 2
+- [x] 02-03-PLAN.md — Strategy categories: classification / UI / dedup [v2] (remaining 3 of 7) + Future-Milestone Categories subsection in Open Questions; Wave 2
 
 ## Progress
 
@@ -69,7 +69,7 @@ Phases execute in numeric order: 1 → 2
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Scaffold & Audit | 11/11 | Complete | 2026-04-25 |
-| 2. Synthesise & Strategise | 2/3 | In progress | - |
+| 2. Synthesise & Strategise | 3/3 | Complete | 2026-04-26 |
 
 ## Future Milestones (informational — not mapped)
 

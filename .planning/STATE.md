@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Plan 02-02 complete
-last_updated: "2026-04-26T06:30:00Z"
-last_activity: 2026-04-26 -- Plan 02-02 complete (scale-prep + hashing + integrity + lineage Strategy subsections + arrow line)
+stopped_at: Plan 02-03 complete (Phase 2 complete; Milestone 1 deliverable assembled)
+last_updated: "2026-04-26T12:38:52Z"
+last_activity: 2026-04-26 -- Plan 02-03 complete (classification + UI + dedup [v2] Strategy subsections + Future-Milestone Categories subsection in Open Questions); Phase 2 complete; M1 deliverable REPORT.md fully assembled at 925 lines
 progress:
   total_phases: 2
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 14
-  completed_plans: 13
-  percent: 93
+  completed_plans: 14
+  percent: 100
 ---
 
 # Project State
@@ -26,12 +26,12 @@ See: .planning/PROJECT.md (updated 2026-04-22)
 ## Current Position
 
 Milestone: M1 (Baseline-Backup Gap Report)
-Phase: 02 (synthesise-strategise) — EXECUTING
-Plan: 3 of 3 (Wave 2 in progress: 02-02 complete, 02-03 next)
-Status: Executing Phase 02
-Last activity: 2026-04-26 -- Plan 02-02 complete (scale-prep + hashing + integrity + lineage Strategy subsections + arrow line)
+Phase: 02 (synthesise-strategise) — COMPLETE
+Plan: 3 of 3 (Wave 2 complete: 02-02 done, 02-03 done)
+Status: Phase 02 complete; Milestone 1 deliverable REPORT.md fully assembled
+Last activity: 2026-04-26 -- Plan 02-03 complete (classification + UI + dedup [v2] Strategy subsections + Future-Milestone Categories subsection in Open Questions); Phase 2 complete; M1 deliverable REPORT.md fully assembled at 925 lines
 
-Progress: [█████████░] 93%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -67,6 +67,7 @@ Progress: [█████████░] 93%
 | Phase 01 P11 | 3m | 1 tasks | 1 files |
 | Phase 02 P01 | 26m | 2 tasks | 1 files |
 | Phase 02 P02 | 12m | 2 tasks | 1 files |
+| Phase 02 P03 | 31m | 3 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -96,6 +97,7 @@ Decisions are logged in PROJECT.md Key Decisions table. Recent decisions affecti
 - Plan 01-11: Open Questions populated with 8 numbered items — 1 resolved by research (filehash=fullHash via MediaFileInstanceService.java:428), 4 open owner-decision (D-01 (odid,type) vs DB (odid,type,valid) drift; org.nyusziful.Main.* sibling-package scope as the sole inflation risk for AUD-05's writer-freeze set; pre-M1 backup existence per D-25/STR-05; RenameService.java:149 NPE risk), 1 deferred (Pitfalls 8-14 walkthrough resumption per D-11), 2 future-milestone (Garmin FIT presence, source-camera inventory per v2 DATA-02). Item 5 is the one legitimate exception to D-11 pitfall-by-number ban — it names the walkthrough queue, not a guard. Single canonical Phase-2 STR-05 anchor established below `## Open Questions`; PHASE-2-STRATEGY-INSERTION-POINT marker preserved. All Phase-1 sentinels in REPORT.md now consumed (zero remaining).
 - Plan 02-01: Wrote ## Executive Summary (D-37 default — section-by-section ~1 paragraph per ROADMAP question) above PHASE-2-EXEC-SUMMARY-INSERTION-POINT and ## Strategy + ### Pitfall 10 / AUD-06 Reassessment (9-row verdict table per D-31; 5 Upgrade + 2 Demote + 1 Reject + 1 Subsume) below PHASE-2-STRATEGY-INSERTION-POINT. RPT-04 closed (the four ROADMAP questions verbatim as ### (a)/(b)/(c)/(d)); RPT-02 seeded with 9 inlined path:line citations + 9 AUD-XX (Missing|Broken|Present|#) refs for self-containment; STR-01 first concrete closure artifact landed (Reassessment table). Pitfall 11 cited only in explicit "rejected" framing per D-30 (2 hits, both rejection-framed). D-26 byte-unchanged honored: 8 AUD headings, 8 numbered Open Questions, 4 Phase-1 H2s, both insertion markers all intact. REPORT.md grew 364→412 lines (+48 net). Section (d) used prose-comma form for the category sequence; the literal arrow line is reserved for Plan 02-02. Wave 2 (02-02 + 02-03) unblocked.
 - Plan 02-02: Appended STR-02 phase-category arrow line (`scale-prep → hashing → integrity → classification → lineage → UI;  dedup [v2]`) and four Strategy category subsections — `### scale-prep` (5 D-35 recommendations), `### hashing` (4), `### integrity` (3), `### lineage` (4) = 16 recommendations total — below the AUD-06 Reassessment subsection. Strict pitfall-citation discipline (D-32) honored: scale-prep Guards cite Pitfall 10 rules 1-5 (each rule cited exactly once); hashing/integrity/lineage Guards use D-NN + CONCERNS.md § <entry> fallback. No Pitfall 8/9/11/12/13/14 citations as Guards anywhere; Pitfall 11 still confined to Plan 02-01's two rejected-framing lines (390 + 408). All 16 recommendations have all 7 D-35 fields (Closes / Closure direction / Implementation hints / Category / Guard / Effort / Risk); 5 Depends-on lines added where intra-category sequencing warranted it. Effort tier landed S/M only — no L-tier so no Why-M1 lines required. RenameService recommendation closes Open Question #6 (the only non-AUD Closes per the plan inventory). REPORT.md grew 412→708 lines (+296 net). Closes the bulk of STR-01/STR-02/STR-03/STR-04 for the four owned categories; STR-03's remaining 3 categories (classification / UI / dedup) and Open-Questions v2 framing land in Plan 02-03.
+- Plan 02-03: Appended three remaining Strategy category subsections (`### classification` 4 recs, `### UI` 4 recs, `### dedup [v2]` 3 recs = 11 recommendations) and a `### Future-Milestone Categories (out of scope for Milestone 1)` subsection inside Open Questions (between Phase-1's closing footer and the strategy marker). All 7 STR-03 categories now present exactly once; total recommendation count across all 7 categories = 27. dedup [v2] subsection intro paragraph explicitly states "Out of M1 scope." and that Pitfall 11 was rejected per D-30; all 3 dedup recommendations carry `[v2]` in Title prefix, Category line (`dedup [v2]`), and Effort tier (`L [v2]` / `M [v2]`). Three Rule-1 inline auto-fixes applied to honor the plan's strict acceptance criteria (`grep` returns ZERO for `Guard.*Pitfall (8|9|11|12|13|14)`): rephrased two Guard-line disclaimers (ClassificationLock's "Pitfall 8" advisory note + Recent-re-verification's "Pitfall 11" rejected note) to remove literal pitfall-number strings while preserving intent; rephrased one dedup Risk line to drop a "Pitfall 14" narrative shorthand for skim-reader clarity. Future-Milestone Categories subsection names DATA-* / EXEC-* / GOV-* with verbatim sub-IDs (DATA-01..03, EXEC-01..06, GOV-01..03) per ROADMAP success criterion #5. The 8 numbered Phase-1 Open Questions, the closing footer, and both insertion-point markers all remain byte-unchanged. REPORT.md grew 708→925 lines (+217 net). Closes STR-01 / STR-03 / STR-04 / STR-05; Phase 2 deliverable complete; Milestone 1 single-document gap report fully assembled.
 
 ### Pending Todos
 
@@ -113,9 +115,9 @@ None yet. Phase 1 audits will likely surface follow-on concerns (missing tests, 
 
 ## Session Continuity
 
-Last session: 2026-04-26T06:30:00Z
-Stopped at: Plan 02-02 complete (scale-prep + hashing + integrity + lineage Strategy subsections + arrow line)
-Resume file: .planning/phases/02-synthesise-strategise/02-02-SUMMARY.md
+Last session: 2026-04-26T12:38:52Z
+Stopped at: Plan 02-03 complete (Phase 2 complete; Milestone 1 deliverable REPORT.md fully assembled at 925 lines)
+Resume file: .planning/phases/02-synthesise-strategise/02-03-SUMMARY.md
 
 **Planned Phase:** 02 (synthesise-strategise) — 3 plans — 2026-04-25T20:59:36.149Z
-**Next action:** Wave 2 continues — execute Plan 02-03 (classification / UI / dedup [v2] Strategy categories + Future-Milestone Categories subsection in Open Questions). Plan 02-02 (this plan) appended its arrow line + 4 of 7 category subsections; Plan 02-03 owns the remaining 3 categories and the Open-Questions v2 framing.
+**Next action:** Phase 2 complete. Milestone 1 deliverable assembled. Ready for `/gsd-complete-milestone` to close out M1, or owner review of REPORT.md contents (Executive Summary + 7-category Strategy section + Future-Milestone Categories subsection) before milestone close.

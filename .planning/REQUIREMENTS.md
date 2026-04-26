@@ -57,11 +57,11 @@ Each AUD-XX requirement is satisfied when the report contains a section auditing
 
 ### Strategy Recommendations
 
-- [ ] **STR-01**: For every gap the report flags, it names a concrete closure strategy — not merely "this is missing"
-- [ ] **STR-02**: Recommendations are ordered into a proposed phase sequence with explicit dependencies (what unblocks what), and the ordering respects scale-prep-before-library-scan
-- [ ] **STR-03**: Each recommendation identifies its downstream phase category: hashing / integrity / classification / lineage / UI / dedup / scale-prep
-- [ ] **STR-04**: Each recommendation cross-references `.planning/research/PITFALLS.md` — for every pitfall likely to hit the baseline path, the strategy names the guard
-- [ ] **STR-05**: The report surfaces open questions that a future data-state scan or user-inventory step would answer — minimally: which hash `MediaFileVersion.filehash` currently holds (verified from import code), the source-camera / phone inventory, Garmin FIT usage, and whether any pre-Milestone-1 backup exists that could serve as an independent verification reference
+- [x] **STR-01**: For every gap the report flags, it names a concrete closure strategy — not merely "this is missing"
+- [x] **STR-02**: Recommendations are ordered into a proposed phase sequence with explicit dependencies (what unblocks what), and the ordering respects scale-prep-before-library-scan
+- [x] **STR-03**: Each recommendation identifies its downstream phase category: hashing / integrity / classification / lineage / UI / dedup / scale-prep
+- [x] **STR-04**: Each recommendation cross-references `.planning/research/PITFALLS.md` — for every pitfall likely to hit the baseline path, the strategy names the guard (D-32 narrowed: walked-pitfall guards = Pitfall 10 only; D-NN + CONCERNS.md § <entry> fallback for the rest)
+- [x] **STR-05**: The report surfaces open questions that a future data-state scan or user-inventory step would answer — minimally: which hash `MediaFileVersion.filehash` currently holds (verified from import code), the source-camera / phone inventory, Garmin FIT usage, and whether any pre-Milestone-1 backup exists that could serve as an independent verification reference
 
 ## v2 Requirements
 
