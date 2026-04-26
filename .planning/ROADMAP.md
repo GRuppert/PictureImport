@@ -54,7 +54,12 @@ Plans:
   3. A "Strategy" section contains one recommendation per gap identified in Phase 1's audits; each recommendation (a) names a concrete closure action (not merely "this is missing"), (b) is tagged with a downstream phase category drawn from the set {hashing, integrity, classification, lineage, UI, dedup, scale-prep}, and (c) cites at least one pitfall from `.planning/research/PITFALLS.md` (by number, e.g., "Pitfall 6") naming the guard it implements.
   4. The Strategy section presents recommendations as an ordered phase sequence with explicit dependency arrows (what unblocks what); the ordering places scale-prep (Pitfall 10) work before any library-wide scan and places two-phase verification (Pitfall 11) before any dedup recommendation.
   5. The report closes with an "Open Questions" section that at minimum enumerates: which hash (`file` / `media` / `exif`) `MediaFileVersion.filehash` currently holds (to be verified by reading the import code paths), the source-camera / phone inventory needed for per-device trust tiers, whether Garmin FIT-tagged media are present (`fit.jar` is bundled), and whether any pre-Milestone-1 backup exists that could serve as an independent verification reference. The section also names the v2 requirement categories (DATA-*, EXEC-*, GOV-*) as "future milestones, out of scope for Milestone 1" so the roadmap reflects the full vision without committing to it.
-**Plans**: TBD (expected: executive-summary plan + strategy-synthesis plan, can run sequentially once Phase 1 audits are complete)
+**Plans**: 3 plans (1 leading + 2 parallel category-append) in 2 waves
+
+Plans:
+- [ ] 02-01-PLAN.md — Executive Summary (above top marker) + Pitfall 10 / AUD-06 Reassessment subsection (first Strategy subsection); Wave 1
+- [ ] 02-02-PLAN.md — Strategy categories: scale-prep / hashing / integrity / lineage (4 of 7 STR-03 categories) + arrow ordering line; Wave 2
+- [ ] 02-03-PLAN.md — Strategy categories: classification / UI / dedup [v2] (remaining 3 of 7) + Future-Milestone Categories subsection in Open Questions; Wave 2
 
 ## Progress
 
