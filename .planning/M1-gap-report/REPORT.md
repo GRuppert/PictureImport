@@ -706,3 +706,154 @@ These recommendations wire the lineage-traversal contracts that classification d
 **Guard:** D-23 + CONCERNS.md § RenameService (D-32 fallback)
 **Effort:** S
 **Risk:** Throwing on the empty case may surface a previously-silent failure mode (a media-less version reaches rename for the first time and now crashes the rename task). The error message must include the version ID so the user can manually clean up the offending row rather than the rename task aborting opaquely.
+
+### classification
+
+**Depends on:** integrity | **Unblocks:** lineage, UI
+
+These recommendations close the schema-layer gaps that classification needs to operate (Invalid-fault detection-source columns, unique-key drift resolution, the WriterFreeze contract). Runs after `integrity` because the integrity subsection's recommendations reference the `invalid_reason` ENUM that this category creates — but the actual sequencing in implementation is "classification's migrations land first, then integrity's wiring code consumes them". The dependency arrow points classification→integrity in code-application order, but in dependency-of-recommendation order, integrity recommendations declare `Depends on: classification § Add invalid_reason ENUM column`. The arrow line at the top of the Strategy section preserves the human-readable order; per-recommendation `Depends on:` fields capture the actual code-landing sequence.
+
+#### Add `invalid_reason` ENUM column on `MediaFileVersion`
+
+**Closes:** AUD-03 Missing → no detection-source column for the existing `invalid` boolean (D-18: enum values `stripped / damaged / truncated / manual / other`)
+
+**Closure direction:** New SQL migration adds `invalid_reason` ENUM column to `MediaFileVersion` table. Backfill rule: existing rows with `invalid = true` get `invalid_reason = 'manual'` (the safe default — preserves the prior fault-source as user-set rather than auto-detected); existing rows with `invalid = false` get `invalid_reason = NULL`. Update the `MediaFileVersion` JPA entity to map the new column.
+
+**Implementation hints:**
+- Migration file naming: follow the `EmplyTables20231217.sql` date pattern; new dated file under `src/main/resources/SQL/`
+- ENUM values exactly: `'stripped', 'damaged', 'truncated', 'manual', 'other'` (D-18 — verbatim)
+- JPA mapping: `@Enumerated(EnumType.STRING)` to keep the column human-readable in the DB (avoid ordinal-coupling; if the enum order changes later, ordinal mapping silently corrupts data)
+- Update `persistence.xml` if it lists entity columns explicitly
+
+**Category:** classification
+**Guard:** D-18 + CONCERNS.md § Schema (D-32 fallback)
+**Effort:** M
+**Risk:** Existing `invalid = true` rows backfill to `invalid_reason = 'manual'` if not migrated explicitly, losing prior fault-source distinctions. The migration must include the explicit backfill clause; without it, the new column comes up NULL on rows that should have a value, and the integrity-detection recommendations (Plan 02-02's wiring) will need to retroactively populate them based on heuristics rather than from preserved evidence.
+
+#### Add `invalid_note` TEXT column on `MediaFileVersion`
+
+**Closes:** AUD-03 Missing → no free-text column for fault-source specifics (D-18: `invalid_note` for "MakerNote crash at offset 0x1F2A4", "bit-rot visible on render", etc.)
+
+**Closure direction:** New SQL migration adds `invalid_note` TEXT (or VARCHAR(1024) — choose based on schema-convention preference) column. Default NULL. Populated by the integrity-detection wiring (Plan 02-02 integrity § Wire `JPGHash#checkIntegrity`...) and by manual UI input.
+
+**Implementation hints:**
+- Bundle this migration with the `invalid_reason` migration into a single SQL file — they are companion columns added at the same time per D-18
+- No backfill needed; NULL is the correct value for legacy rows
+- JPA mapping: simple `@Column` with `length = 1024`
+
+**Category:** classification
+**Guard:** D-18 + CONCERNS.md § Schema (D-32 fallback)
+**Effort:** S
+**Risk:** Free-text columns invite inconsistent population (every detection site writes a different format); the integrity-detection wiring should write structured strings (e.g., always `<detector>:<error_code>:<context>`) rather than ad-hoc prose, so the column remains queryable for telemetry without being rigidly typed.
+**Depends on:** classification § Add `invalid_reason` ENUM column
+
+#### Resolve `(odid, type)` vs `(odid, type, valid)` unique-key drift on `Image`
+
+**Closes:** AUD-03 Broken / Open Question #2 → entity `@UniqueConstraint(columnNames = {"odid", "type"})` at `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/Image.java:14-17` disagrees with DB `UNIQUE KEY ODID_UNIQUE (odid, type, valid)` at `src/main/resources/SQL/EmplyTables20231217.sql:86`
+
+**Closure direction:** Decide which side is authoritative per D-01 (the framing is "mediaHash identity = `(odid, type)`", which suggests the DB should drop `valid` from the unique key — but that decision belongs to the owner). Strategy recommendation lists both options and recommends the owner pick:
+- **Option A (drop `valid` from DB):** new SQL migration drops the `ODID_UNIQUE` index and re-creates it as `UNIQUE KEY ODID_UNIQUE (odid, type)`. Aligns DB to entity and to D-01.
+- **Option B (add `valid` to entity):** update `Image.java:14-17` to `@UniqueConstraint(columnNames = {"odid", "type", "valid"})`. Aligns entity to DB; reframes D-01 as "mediaHash identity is `(odid, type, valid)`".
+
+Hibernate 6's `hbm2ddl.auto=validate` does not catch this drift (validates column presence and types only), so the discrepancy was silently in production.
+
+**Implementation hints:**
+- This recommendation is itself a `checkpoint:decision` candidate for the owner — until the choice is made, the recommendation captures the gap and its two options
+- Default suggestion (per Phase-1 D-01 framing): Option A (DB aligns to entity = `(odid, type)`)
+- Either option is a one-file SQL migration or a one-file entity-annotation edit — Effort S; the owner decision is the gate
+
+**Category:** classification
+**Guard:** D-01 + CONCERNS.md § Schema (D-32 fallback)
+**Effort:** S
+**Risk:** Option A (drop `valid` from DB) breaks any code that relied on the `valid` discriminator at the DB-uniqueness level — e.g., a row with `(odid=X, type=Y, valid=false)` and a row with `(odid=X, type=Y, valid=true)` currently coexist; after Option A, they collapse to a single uniqueness slot and one of them rejects on insert. The migration must verify zero such row-pairs exist before applying, OR the owner picks Option B explicitly to preserve the existing pattern.
+
+#### Stand up `ClassificationLock` / `BaselineLock` / `WriterFreeze` mechanism
+
+**Closes:** AUD-05 Missing → no `ClassificationLock` / `BaselineLock` / `WriterFreeze` mechanism in `pictureorganizer.**` per D-15 (all file-writers freeze during classification)
+
+**Closure direction:** Introduce a small `WriterFreeze` service-layer guard that file-writer entry points (the AUD-05 13-row freeze-set: `ExifReadWriteET#updateExif`, `JPGHash.addBackupExif`, `JPGHash.writeImageHash`, `JPGHash.writeXmpIntegrity`, `ExifService#addXmpHistoryEvent`, etc.) consult before mutating any file. When the lock is held (set by the classification task at start, released at end), every file-writer entry point throws an `IllegalStateException` (or returns a no-op with a warning log) instead of writing.
+
+**Implementation hints:**
+- Anchor: introduce `org.nyusziful.pictureorganizer.Service.ClassificationLock` (singleton or thread-local; design choice depends on whether classification ever runs concurrently with itself — Phase-1 audits suggest no)
+- Wire each freeze-set member from AUD-05 to consult the lock; the wiring is mechanical (one `if (ClassificationLock.isHeld()) throw …` at the entry point of each writer)
+- Out-of-scope sibling-package writers (`org.nyusziful.Main.ImportService` per Open Question #3) are NOT wired — that's the sibling-package's concern, and the M1 freeze-set is `pictureorganizer.**` only
+- Latent GOV-02 affordance writers (`JPGHash#writeImageHash` / `writeXmpIntegrity` / `addBackupExif`) are unreachable inside `pictureorganizer.**` per D-25, but the lock still wires them as defense-in-depth — if a future refactor reaches them from the M1 scope, the lock catches the violation
+
+**Category:** classification
+**Guard:** D-15 + CONCERNS.md § Rename (D-32 fallback — D-15 named the freeze-set during Phase 1; the in-place-rewriting concern is advisory-only per D-32 and is intentionally NOT cited here)
+**Effort:** M
+**Risk:** A file-writer that the freeze-set inventory missed (a future-added writer, or an existing one not surfaced by AUD-05) bypasses the lock and corrupts files mid-classification. The closure must include a code-review checklist item ("any new file-writer must consult `ClassificationLock`") AND an integration test that asserts the freeze-set membership is complete (e.g., a test that scans `pictureorganizer.**` for `Files.move` / `RandomAccessFile` write usages and asserts each is gated).
+
+### UI
+
+**Depends on:** classification, lineage | **Unblocks:** (terminal — no downstream M1 category in the arrow line; precedes `dedup [v2]` only by category-list position)
+
+These recommendations close the UI/workflow gaps surfaced by AUD-07 and the UI-surface portions of AUD-04 lineage views. The locked M1-scope UX gap per D-16 is the FileSummaryDTO context-menu stub at `SummaryController.java:226-233` — fixing that is the headline UI recommendation.
+
+#### Wire `FileSummaryDTO` context-menu handlers at `SummaryController.java:226-233`
+
+**Closes:** AUD-07 Missing → file-level context-menu handlers stubbed; the locked M1-scope UX gap per D-16
+
+**Closure direction:** Implement the per-file context-menu actions in `SummaryController.java:226-233` so right-clicking a file row in the Summary tree opens a populated menu (Set Original / Set Descendent / Mark Invalid / Set Parent / Show in Comparison / etc., depending on AUD-07's stub catalog). Each action wires to its existing service-layer counterpart (Set-as-Parent already wired at the folder level — re-uses that handler with file-level scope).
+
+**Implementation hints:**
+- Anchor: `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java:226-233` (the stubbed FXML-onAction handlers; preserve the `UI/Contoller/` typo per CONVENTIONS.md)
+- Handler set: enumerate the actions from the AUD-07 Missing catalog — at minimum Set Original, Set Descendent, Mark Invalid (with `invalid_reason` picker), Set Parent (file-level), Open in Comparison view
+- Sequencing: the Mark-Invalid handler depends on the `invalid_reason` ENUM column landing (classification § Add `invalid_reason` ENUM column) — until then, the handler can fall back to setting `invalid = true` only
+
+**Category:** UI
+**Guard:** D-16 + CONCERNS.md § UI/Contoller (D-32 fallback)
+**Effort:** M
+**Risk:** Wiring all stubbed handlers in one change set increases the surface area of the UI smoke test; the closure must include manual UI verification (right-click a file, confirm each action) before merge — automated UI testing in JavaFX is not in this project's test infrastructure (per Phase-1 testing audit). A partial wiring (some handlers live, others still stubbed) leaves the user with greyed-out menu items that ship to production.
+**Depends on:** classification § Add `invalid_reason` ENUM column
+
+#### File-level fault-flag handlers in the Summary tree
+
+**Closes:** AUD-07 Missing → no UI surface for `invalid` state and `invalid_reason` (D-23 first Missing: file-level fault-flag handlers)
+
+**Closure direction:** Extend the FileSummaryDTO row rendering in the Summary tree so the `invalid` flag is visible (color, icon, or badge) and the row's tooltip shows `invalid_reason` + `invalid_note`. The context-menu Mark-Invalid action (prior recommendation) writes these; this recommendation surfaces them for visual scan.
+
+**Implementation hints:**
+- Anchor: the FXML cell factory or row renderer in the Summary tree (the FXML files referenced in AUD-07)
+- Visual choice: a small icon (red triangle, etc.) is less intrusive than row-color tinting at scale; use a tooltip for the reason text
+- Sequencing: depends on `invalid_reason` ENUM column landing AND on the prior recommendation's context-menu wiring
+
+**Category:** UI
+**Guard:** D-23 + CONCERNS.md § UI/Contoller (D-32 fallback)
+**Effort:** S
+**Risk:** A subtle icon (e.g., 8px badge) is missed at scan-time on a 100k-row tree; the visual must be salient enough to catch the eye when scrolling but not so loud that legitimate `invalid` rows turn the screen red. Tooltip-on-hover for the reason text balances visibility with screen-noise.
+**Depends on:** classification § Add `invalid_reason` ENUM column
+
+#### Trace-lineage-from-Invalid view (UI surface)
+
+**Closes:** AUD-04 Missing → no view to trace lineage starting from an `Invalid` version per D-23 second Missing
+
+**Closure direction:** Add a UI surface (a context-menu action on an `Invalid` row, opening a dedicated view or panel) that renders the `MediaFile`'s lineage tree with the `Invalid` version highlighted, descendants marked, and a "find healthy alternative" button per the cross-drive lineage view (Plan 02-02 lineage § Cross-drive byte-healthy alternative view).
+
+**Implementation hints:**
+- Anchor: extend the existing Comparison view (`comparePanel.fxml` per AUD-04) or add a new lineage-trace panel
+- The query is supplied by Plan 02-02 lineage § Propagate `Invalid` flag through descendants; the UI just renders its output
+- Treat as a focused single-purpose view rather than overloading the existing Comparison view — easier to ship incrementally
+
+**Category:** UI
+**Guard:** D-17 + CONCERNS.md § Comparison (D-32 fallback)
+**Effort:** M
+**Risk:** Without bounding the lineage walk in the UI (e.g., depth limit, or pagination beyond ~100 rows), an `Invalid` version with a dense descendant tree blocks the UI thread on render. The render must use the same depth-limiting that the underlying lineage query enforces (Plan 02-02 lineage recommendation).
+**Depends on:** lineage § Propagate `Invalid` flag through descendants
+
+#### Cross-drive byte-healthy alternative UI surface
+
+**Closes:** AUD-04 Missing → no view to show whether ANY drive holds a byte-healthy non-Invalid copy of an `Invalid` version's `MediaFile` per D-23 third Missing
+
+**Closure direction:** UI half of Plan 02-02 lineage § Cross-drive byte-healthy alternative view. A button on the lineage-trace view (prior recommendation) that lists every `MediaFileInstance` on every drive whose `MediaFileVersion` is in the same `MediaFile`'s lineage AND has `invalid = false` — distinguishing currently-mounted drives from cold/un-mounted ones.
+
+**Implementation hints:**
+- Anchor: extend the trace-lineage-from-Invalid view with a "Find healthy alternative across drives" action
+- Display columns: drive label, mount state (mounted / cold), file path on that drive, version `id`, `lastVerified` timestamp (if present)
+- Sort by mount-state-mounted-first then lastVerified-newest-first
+
+**Category:** UI
+**Guard:** D-20 + CONCERNS.md § DriveService (D-32 fallback)
+**Effort:** S
+**Risk:** Listing alternatives on cold/un-mounted drives without a clear visual distinction (mounted vs cold) leads the user to treat both as equally available; the cold-drive rows must be visually muted (greyed-out, italic) and not selectable for action until the drive is mounted.
+**Depends on:** lineage § Cross-drive byte-healthy alternative view
