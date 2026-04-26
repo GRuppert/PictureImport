@@ -410,3 +410,172 @@ Phase 1's `AUD-06: Scale Blockers` subsection (lines 240-276 of the Phase-1-lock
 - Pitfall 5 (DB-only single-point-of-failure) is locked but its closure is `GOV-*` deferred per **D-24** / **D-25** — Strategy may name it once but does not gate any M1 work on it.
 
 **Note on AUD-06 in the report:** Phase 1's AUD-06 section above is the historical Phase-1 finding and is preserved unchanged per **D-26**. This Reassessment is the reconciled view; readers see both, with this subsection naming what survived as a locked rule and what was demoted or rejected, and why.
+
+**Phase-category sequence (STR-02 ordering anchor):**
+
+```
+scale-prep → hashing → integrity → classification → lineage → UI;  dedup [v2]
+```
+
+Each category subsection below opens with a `**Depends on:**` / `**Unblocks:**` prose line; intra-category recommendation order respects the dependency arrows annotated within. `dedup` is `[v2]` and depends on classification + lineage closure plus the deferred `GOV-*` provenance work — it is listed in its natural position by Plan 02-03 but tagged out-of-M1.
+
+### scale-prep
+
+**Depends on:** (none — entry point) | **Unblocks:** hashing, every downstream category that involves a library-wide scan
+
+These recommendations are the must-land-before-library-wide-scan subset (per D-31 reframing of Pitfall 10). Without them, a 100k-file scan either does not complete or completes with silent corruption of the import path's transactional state.
+
+#### Switch `MediaFileVersion` / `MediaFileInstance` / `MediaFile` EAGER fetches to LAZY + JOIN FETCH on hot scan paths
+
+**Closes:** AUD-06 #1 → EAGER fetch on `MediaFileVersion` triggers N+1 queries for parent + mediaFile + media collection on every version-tree walk
+
+**Closure direction:** Change `@OneToMany` and `@ManyToOne` annotations on `MediaFileVersion`, `MediaFileInstance`, `MediaFile` from `EAGER` to `LAZY`, then explicitly `JOIN FETCH` the relations the import/scan code paths need. Hot paths (the import service's per-file walk and the comparison view's directory load) are the targets; UI paths that already touch the version tree retain `JOIN FETCH` to preserve current behaviour.
+
+**Implementation hints:**
+- Audit `DAL/Entity/MediaFileVersion.java`, `MediaFile.java`, `MediaFileInstance.java` for current `fetch = FetchType.EAGER` usage — flip to `LAZY` and add `JOIN FETCH` clauses in HQL queries that need the relation eagerly
+- Hot-path callers to update first: `MediaFileInstanceService#readMediaFileInstance` (the `:368-394` re-runnable scan guard), `MediaGeneralDAOImplHib#loadDirectoryVersions` (per-MediaDirectory scope; bounded set, but still benefits from explicit fetch)
+- Test coverage: existing comparison-view tests (if any) catch regressions; add a smoke query that walks 100 versions to confirm no N+1 in logs
+
+**Category:** scale-prep
+**Guard:** Pitfall 10 (rule 1 from Reassessment)
+**Effort:** M
+**Risk:** Switching to LAZY without auditing every consumer can throw `LazyInitializationException` outside the EM session — the JOIN FETCH placements in callers must land in the same change set, and any uncovered consumer surfaces immediately as a runtime error rather than silent N+1.
+
+#### Lower Hibernate DEBUG/TRACE logging during scan runs
+
+**Closes:** AUD-06 #4 → Hibernate DEBUG/TRACE logging produces 100k+ log lines per scan, burning disk + CPU
+
+**Closure direction:** Update `src/main/resources/log4j2.xml:22-40` to set Hibernate categories to `INFO` (or `WARN`) for scan-task lifecycle scope; restore `DEBUG` only when explicitly requested via a scan-debug profile.
+
+**Implementation hints:**
+- Edit `log4j2.xml` under `<Loggers>`: targeted categories are `org.hibernate.SQL`, `org.hibernate.type`, `org.hibernate.orm.jdbc.bind`, `org.hibernate.cache`
+- Provide a dev-only override file (e.g., `log4j2-debug.xml`) so the developer can flip back to DEBUG without editing the production resource
+- Verify by running a small import (50 files) and confirming the Hibernate log lines drop from per-statement to per-transaction granularity
+
+**Category:** scale-prep
+**Guard:** Pitfall 10 (rule 2 from Reassessment)
+**Effort:** S
+**Risk:** Lowering Hibernate logging too aggressively (e.g., to `ERROR`) hides legitimate constraint-violation diagnostics; the change set should keep `WARN` for `org.hibernate.engine.jdbc.spi.SqlExceptionHelper` so genuine SQL errors still surface during scan.
+
+#### Default `batch=true` on import/scan paths and enforce transactional-boundary discipline
+
+**Closes:** AUD-06 #2 → `CRUDDAOImpHib` per-call commit creates one transaction per file at 100k scale; AUD-06 #6 → `c3p0.unreturnedConnectionTimeout=2 s` drops connections during long ops (subsumed)
+
+**Closure direction:** The `batch=true` parameter already exists on every `CRUDDAOImpHib` CRUD method. The closure is to (1) ensure import/scan callers always pass `batch=true` for the cluster of DB calls inside their unit-of-work, and (2) enforce the discipline that no DB connection is held while filesystem I/O (hashing, EXIF read, file move) runs. The `c3p0.unreturnedConnectionTimeout=2 s` setting then becomes irrelevant — connections are released before any operation that takes longer than 2 s.
+
+**Implementation hints:**
+- Audit `Service/MediaFileInstanceService` and `Service/Hash/MediaFileHash` callers — the pattern is "open EM, do DB work, close EM, then run hash; reopen EM, do DB updates, close EM". Never bracket the hash itself inside `batch=true`.
+- Codify in a service-layer pattern (e.g., a `BatchedScanUnit` helper) so the discipline is enforced by structure, not by individual-caller carefulness
+- Existing `batch=true` parameter sites (`CRUDDAOImpHib.java:30-209`) need no API change — only callers update
+
+**Category:** scale-prep
+**Guard:** Pitfall 10 (rule 3 from Reassessment)
+**Effort:** M
+**Risk:** Migrating callers to `batch=true` without auditing inner control flow can trap the EM session lifecycle; if a hash failure mid-batch leaves the EM open, the next file's DB call inherits a stale or aborted transaction. The audit must verify every batch boundary has `try/finally` EM cleanup.
+
+#### Pre-scan 1% sample dry-run as operational discipline
+
+**Closes:** New operational rule (no Phase-1 Missing bullet — emerges from D-31 rule 4)
+
+**Closure direction:** Before committing to a multi-day library-wide scan, run an explicit dry-run pass on a ~1k-file sample (1% of ~100k) and measure the realized rate (files/sec, transactions/sec, peak heap, peak connection use). Extrapolate honestly to the full library. If the extrapolation predicts > 24 h or > 80% heap pressure, the scan does not proceed until the upstream rules (1–3) are validated against the bottleneck the dry-run surfaced.
+
+**Implementation hints:**
+- Make the dry-run a first-class scan mode (e.g., `--sample 1%` flag on the import task) rather than a manual ad-hoc script
+- Persist dry-run timing into a small `scan_telemetry` table (or a log file with a structured format) so successive dry-runs are comparable
+- Use a deterministic 1% sampling strategy (e.g., every 100th `MediaFile` ordered by ID) so reruns hit the same files
+
+**Category:** scale-prep
+**Guard:** Pitfall 10 (rule 4 from Reassessment)
+**Effort:** S
+**Risk:** A 1% sample biased toward small files (e.g., the first 1k files in import order are mobile JPEGs, not RAWs) under-predicts the time the heavy-RAW tail of the library will take. The sampling strategy must include at least one explicit RAW-heavy directory in the sample set.
+
+#### Preserve the `(drive, path) + size + mtime` idempotent-scan guard
+
+**Closes:** AUD-06 #5 → reframed in Reassessment from "no resumable checkpoint" to "preservation rule for the existing idempotent re-runnable scan"
+
+**Closure direction:** Codify as an architectural decision record (ADR) — and as a code-comment at `MediaFileInstanceService.java:369-394` — that future scan/import code MUST NOT replace the `(drive, path) + size + mtime` short-circuit with a literal checkpoint-file or "I scanned this folder already, skip it" shortcut. The existing guard is the resumability mechanism; new/changed files surface via mtime+size delta on every walk; already-imported untouched files are a fast skip.
+
+**Implementation hints:**
+- Add a code-comment block immediately above the guard at `MediaFileInstanceService.java:369` referencing "Preservation rule per Phase-2 Strategy / D-31 rule 5; do not replace with literal checkpoint"
+- Add a one-paragraph ADR under `.planning/decisions/` (or wherever the project keeps ADRs) capturing the rationale
+- No code change to the guard itself
+
+**Category:** scale-prep
+**Guard:** Pitfall 10 (rule 5 from Reassessment)
+**Effort:** S
+**Risk:** Without the explicit preservation rule and code comment, a future refactor optimising "scan only changed folders" can silently drop the new-file detection path — the very symptom Pitfall 10 rule 5 was reframed to prevent. The ADR + comment is the documentation guard against well-intentioned regression.
+
+### hashing
+
+**Depends on:** scale-prep | **Unblocks:** integrity, classification
+
+These recommendations close the AUD-01 hashing-pipeline gaps so the three-hash distributed identity (`fullHash` → `MediaFileVersion.filehash`, `mediaHash` → `Image.odid`, `exifHash` → new column) is correctly persisted before classification logic relies on it. They run after `scale-prep` because the migration + populate-from-blob job is itself a library-wide pass that benefits from the EAGER→LAZY + transactional-discipline rules being in place.
+
+#### Add `exifHash` persistence column on `MediaFileVersion`
+
+**Closes:** AUD-01 Missing → no persisted `exifHash` despite `Image.orig_exif` blob being present (D-12)
+
+**Closure direction:** Add `exifHash` (e.g., `BINARY(16)` or `CHAR(32)` depending on schema convention) to `MediaFileVersion` via a new `src/main/resources/SQL/<date>-add-exifhash.sql` migration. Update the `MediaFileVersion` entity. Populate values from existing `Image.orig_exif` blobs in a one-shot backfill job that runs after the column exists.
+
+**Implementation hints:**
+- Migration file naming: follow the `EmplyTables20231217.sql` date pattern; choose the next dated filename
+- Compute `exifHash = md5(orig_exif_bytes)` from the existing blob; document the algorithm choice (MD5 to match `fullHash`/`mediaHash` per D-01) inline in the migration commentary
+- Backfill job: a one-shot service-layer task that walks `MediaFileVersion` rows where `exifHash IS NULL` and `Image.orig_exif IS NOT NULL` — wrap in `batch=true` per scale-prep rule 3
+
+**Category:** hashing
+**Guard:** D-12 + CONCERNS.md § Schema (no walked-pitfall guard applies — D-32 fallback)
+**Effort:** M
+**Risk:** Schema migration + backfill on the production library has a transactional window where rows have NULL `exifHash` mid-backfill. Classification logic that consumes `exifHash` must defensively handle NULL (treat as "not yet computed", not as "no EXIF") until the backfill completes; readiness signal = `count(*) WHERE exifHash IS NULL AND Image.orig_exif IS NOT NULL = 0`.
+
+#### Fix `MediaFileVersion.equals` to respect distributed three-hash identity
+
+**Closes:** AUD-01 Broken → `MediaFileVersion.equals` only compares `filehash + size`, collision-risk on two genuinely different files with same MD5+size
+
+**Closure direction:** Update `MediaFileVersion.equals` (and its companion `hashCode`) so equality respects the distributed three-hash identity per D-01: at minimum include `Image.odid` (mediaHash) once the version is wired through, and include `exifHash` after that column lands. The current `filehash + size`-only contract is logically wrong (D-01 says identity is distributed across three slots) and exposes the dedup path to silent collision merges.
+
+**Implementation hints:**
+- Code anchor: `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java` — current `equals` body identified in 01-03-SUMMARY.md
+- Sequencing: depends on `exifHash` column existing (the prior recommendation); until then, equals can include only `filehash + size + Image.odid`. Add a TODO comment referencing the three-hash extension.
+- Update any HashSet/Map usages of `MediaFileVersion` keys — the hashCode change invalidates pre-existing key buckets (in-memory caches need rebuild on rollout)
+
+**Category:** hashing
+**Guard:** D-01 + CONCERNS.md § entity-equality (D-32 fallback — no walked pitfall applies)
+**Effort:** M
+**Risk:** Changing equals/hashCode on a JPA entity touches every collection that ever held `MediaFileVersion` instances; existing in-memory caches keyed by the old contract become stale. The change set must clear or rebuild any process-lifetime caches and verify by running the comparison-view smoke test before declaring the fix done.
+
+#### Persist `exifHash` on import path
+
+**Closes:** AUD-01 Missing extension → `exifHash` is computable but not persisted on the import path; recomputing from blob each scan is wasteful
+
+**Closure direction:** Update `MediaFileInstanceService#readMediaFileInstance` (around `:428` per 01-03-SUMMARY.md, the same site that already populates `filehash` from `imageDTO.fullHash`) so the import path also computes and persists `exifHash` directly into the new column instead of leaving it NULL for the backfill job to fill later.
+
+**Implementation hints:**
+- Compute `exifHash = md5(orig_exif_bytes)` at the same step that populates `Image.orig_exif`; the blob is already in memory at that point
+- Wire into the existing `MediaFileVersionService#createMediaFileVersion` call site
+- After this lands, the one-shot backfill from the prior recommendation only needs to handle the historical rows imported before this code change
+
+**Category:** hashing
+**Guard:** D-12 + CONCERNS.md § Performance Bottlenecks (D-32 fallback)
+**Effort:** S
+**Risk:** Computing `exifHash` mid-import adds milliseconds per file; if MD5 of the EXIF blob is computed on the wrong byte slice (e.g., before normalization), historical and new rows hash differently for the same logical EXIF content. The backfill and import paths must use byte-identical computation — best route is to share the same helper method.
+
+#### Codify the three-hash slot mapping in import/rehash code
+
+**Closes:** AUD-01 cross-cutting → no single comment/contract documents which slot each hash lives on, so future writers can regress
+
+**Closure direction:** Add a single canonical comment block (or a small docstring on a `HashSlots` interface/utility class) that documents the three-hash slot mapping per D-01/D-02:
+- `fullHash` → `MediaFileVersion.filehash` (whole-file MD5)
+- `mediaHash` → `Image.odid` (pixel/payload MD5; reached via `MediaFileVersion → Media → Image`)
+- `exifHash` → `MediaFileVersion.exifHash` (raw EXIF blob MD5)
+
+Reference this from every hash-write site so future code reviews catch slot misuse.
+
+**Implementation hints:**
+- Best location: a small `org.nyusziful.pictureorganizer.Service.Hash.HashSlots` interface (or static utility) with javadoc spelling out the contract
+- Cross-reference from `MediaFileInstanceService#readMediaFileInstance`, `MediaFileVersionService#createMediaFileVersion`, and `MediaFileHash` entry points
+- No behavioural change — purely documentary, but documentary anchored in code so PR review surfaces violations
+
+**Category:** hashing
+**Guard:** D-01/D-02 + CONCERNS.md § Hashing (D-32 fallback)
+**Effort:** S
+**Risk:** A documentation-only artifact decays if not enforced — without at least a unit-test or a build-step assertion that the canonical slots are wired, the docstring becomes stale-truth. Pair the docstring with at least one assertion test covering all three slots round-trip.
