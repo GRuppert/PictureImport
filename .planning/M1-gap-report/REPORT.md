@@ -579,3 +579,130 @@ Reference this from every hash-write site so future code reviews catch slot misu
 **Guard:** D-01/D-02 + CONCERNS.md § Hashing (D-32 fallback)
 **Effort:** S
 **Risk:** A documentation-only artifact decays if not enforced — without at least a unit-test or a build-step assertion that the canonical slots are wired, the docstring becomes stale-truth. Pair the docstring with at least one assertion test covering all three slots round-trip.
+
+### integrity
+
+**Depends on:** hashing | **Unblocks:** classification
+
+These recommendations wire the existing integrity-detection code paths (`JPGHash#checkIntegrity` and TIFF parsing) to the `MediaFileVersion.invalid` flag and its forthcoming `invalid_reason` enum, so a fault detected during scan becomes a persisted finding that classification can route to rehoming. Runs after `hashing` because `invalid_reason` ENUM (whose migration lands in `classification`) is closer in dependency, but the integrity wiring itself can be staged: detect first, then plug into the new column.
+
+#### Wire `JPGHash#checkIntegrity` failures to set `invalid` + `invalid_reason ∈ {damaged, truncated}`
+
+**Closes:** AUD-08 Missing → integrity-check exists but is not wired to flip the `invalid` flag with a detection-source reason
+
+**Closure direction:** When `JPGHash#checkIntegrity` returns failure, the import/scan code path sets `MediaFileVersion.invalid = true` and populates `invalid_reason` with the detected source: `damaged` for a checksum/structure failure, `truncated` for premature EOF. The wiring lives in the import service layer, not inside `JPGHash` (which stays a pure detector).
+
+**Implementation hints:**
+- Anchor: the integrity-check call site in `Service/MediaFileInstanceService` (current behaviour discards or logs the failure; new behaviour persists it)
+- Distinguish damaged-vs-truncated via the failure mode `JPGHash#checkIntegrity` reports — extend its return type if needed (e.g., enum result instead of boolean)
+- Depends on the `invalid_reason` ENUM column existing — sequencing flag in `Depends on:` field below
+
+**Category:** integrity
+**Guard:** D-17 + CONCERNS.md § Integrity (D-32 fallback; D-17 is the Invalid-as-fault-finding decision)
+**Effort:** M
+**Risk:** A misclassified detection-source (e.g., truncated file flagged `damaged` because the checksum failure and EOF look similar at the call site) makes the rehoming workflow look at the wrong row set when filtering for re-acquisition candidates. The damaged-vs-truncated distinction must come from a structural marker, not a heuristic.
+**Depends on:** classification § Add `invalid_reason` ENUM column
+
+#### Fix `TIFFHash` MakerNote false-Invalid at `:224-225`
+
+**Closes:** AUD-08 Broken → TIFFHash MakerNote parse failure currently flips `invalid = true` on legitimate camera output (D-18; the MakerNote contains vendor-specific positional offsets that the generic TIFF walker cannot follow)
+
+**Closure direction:** Detect MakerNote tags specifically in the TIFF traversal at `TIFFHash.java:224-225` and either skip recursion into the MakerNote subdirectory or use a vendor-aware parser if present. Crucially, do NOT flip `invalid = true` on MakerNote parse failure — that is a known-vendor-quirk, not a damaged-file signal. Reserve `invalid` for actual structural damage (truncation, malformed IFD chains).
+
+**Implementation hints:**
+- Anchor: `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:224-225` (the existing `//TODO kills it` MakerNote branch per 01-10-SUMMARY.md)
+- Implementation choice: simplest is to detect the MakerNote tag (0x927C in EXIF, vendor-specific layouts) and skip its inner offset chain; a more thorough route is to plug in `metadata-extractor` or a similar vendor-aware library, but that's an additional dependency
+- Add a regression test fixture: a known-good RAW with a MakerNote that currently false-Invalids (camera body inventory at AUD-02 Open Question feeds this — Sony ARW or Canon CR2 are typical reproducers)
+
+**Category:** integrity
+**Guard:** D-18 + CONCERNS.md § TIFFHash (D-32 fallback)
+**Effort:** M
+**Risk:** Skipping the MakerNote subdirectory entirely loses any vendor-specific provenance signal that lives there (e.g., camera serial number on some Canon bodies); the closure path should preserve the read of the top-level MakerNote tag length (so its presence is detectable) even when its inner chain is not traversed.
+
+#### Stripped-EXIF detection path → `invalid_reason = stripped` auto-population
+
+**Closes:** AUD-08 Missing → no auto-population of `invalid_reason` when EXIF is absent or stripped (D-17/D-18 require detection-source capture)
+
+**Closure direction:** When `ExifReadWriteIMR` / `ExifReadWriteET` returns "no EXIF" or "EXIF was clearly stripped" (e.g., the file has APP1 segments but no `Exif\0\0` payload, or only minimal `ImageWidth`/`ImageHeight` with no capture-timestamp signature), set `invalid_reason = stripped`. This preserves the detection source so a later rehoming pass can find byte-healthy alternatives whose EXIF is intact.
+
+**Implementation hints:**
+- Anchor: the EXIF read call site in the import service path
+- Heuristic for "stripped": EXIF blob is missing, or present but does not contain `DateTimeOriginal` / `Make` / `Model` / camera-serial signature — depend on the EXIF read result rather than file-content scanning
+- Sequencing: depends on the `invalid_reason` ENUM column landing (Plan 02-03 / classification category)
+
+**Category:** integrity
+**Guard:** D-17/D-18 + CONCERNS.md § EXIF (D-32 fallback)
+**Effort:** S
+**Risk:** A heuristic for "stripped" that is too aggressive (flags legitimate scans as stripped because scanners often write minimal EXIF) creates false-Invalids on the scan-source population. The detection rule must explicitly exclude scanner output — see CLS-02 device-class exception list and D-06 scanner classification.
+**Depends on:** classification § Add `invalid_reason` ENUM column
+
+### lineage
+
+**Depends on:** classification | **Unblocks:** UI
+
+These recommendations wire the lineage-traversal contracts that classification depends on for rehoming and audit trail. They run after `classification` because the `invalid_reason` enum (used by Invalid propagation) and the `(odid, type, valid)` resolution (used by lineage queries) land there; lineage's own additions are the cross-drive view, the Invalid-propagation walk, and the Set-as-Parent evidence stamp.
+
+#### Wire Set-as-Parent UI evidence into `TrackingEntity` audit stamp
+
+**Closes:** AUD-07 Missing (lineage subset) → Set-as-Parent action records who/when via `TrackingEntity.upddate`/`updater`, but does NOT record the evidence basis (visual match, hash match, pHash candidate)
+
+**Closure direction:** Extend the Set-as-Parent UI action so the user's selection from a known evidence-source list (visual, hash, pHash, manual override, other) is persisted into a small `evidence` field on the audit stamp — either as a free-text `invalid_note`-style column or as part of `TrackingEntity.updater` (encode as `<user>:<evidence-code>` if no schema change is acceptable). Per D-19, no append-only audit table; the on-row stamp is sufficient.
+
+**Implementation hints:**
+- UI anchor: the Set-as-Parent context-menu handler in `src/main/java/org/nyusziful/pictureorganizer/UI/Contoller/SummaryController.java` (typo preserved per 01-09-SUMMARY.md)
+- Schema choice: prefer a new lightweight `parent_evidence` ENUM column on `MediaFileVersion` over overloading `updater` — clearer for queries and forward-compatible
+- Pre-fill the evidence dropdown from UI context so the default choice (e.g., "hash" when the user clicked Set-as-Parent on a hash-collision pair) requires no clicks
+
+**Category:** lineage
+**Guard:** D-19 + CONCERNS.md § UI/Contoller (D-32 fallback)
+**Effort:** M
+**Risk:** Adding a `parent_evidence` ENUM creates a third Phase-2-derived schema migration (alongside `invalid_reason` and `exifHash`); if the migrations are not ordered consistently in the SQL directory, a fresh-DB bootstrap may apply them out of dependency order. Migration filenames must be date-ordered to match application order.
+**Depends on:** classification § Add `invalid_reason` ENUM column
+
+#### Propagate `Invalid` flag through descendants per D-17
+
+**Closes:** AUD-04 Missing → no Invalid-filter view, no lineage-trace view; D-17 requires Invalid to propagate so rehoming can find byte-healthy alternatives
+
+**Closure direction:** Codify in the lineage-traversal service that when a `MediaFileVersion` has `invalid = true`, the rehoming search walks downstream descendants and surfaces them as candidates for review (the user may rehome the descendant from a byte-healthy ancestor on another drive). This is a service-layer rule, not a schema rule — `Invalid` already propagates by lineage parent links.
+
+**Implementation hints:**
+- Anchor: the lineage-walk service used by Comparison and Summary views (`MediaFile` parent-link traversal)
+- Add a new query / view "show all `Invalid` versions and their descendants" — feeds the Comparison UI's Invalid-filter view (closes AUD-04 Missing)
+- Cross-drive view (next recommendation) consumes this query's output
+
+**Category:** lineage
+**Guard:** D-17 + CONCERNS.md § Comparison (D-32 fallback)
+**Effort:** M
+**Risk:** Walking downstream descendants of every `Invalid` version on a 100k-file library can be expensive if the lineage trees are deep; the query must be bounded (e.g., depth-limited, or one-shot per user-selected `Invalid` row rather than batch over all `Invalid` rows). Without bounding, the rehoming view becomes a scan trigger.
+
+#### Cross-drive byte-healthy alternative view
+
+**Closes:** AUD-04 Missing → no view shows whether ANY drive holds a byte-healthy non-Invalid copy of an `Invalid` version's `MediaFile` (D-20 baseline-inclusion precondition)
+
+**Closure direction:** Add a Comparison-view query that, for any selected `Invalid` `MediaFileVersion`, lists every `MediaFileInstance` on every drive whose `MediaFileVersion` is in the same `MediaFile`'s lineage AND has `invalid = false`. The result feeds the rehoming workflow: if such an instance exists, the `Invalid` version is excluded from baseline; if none, the `Invalid` version is included flag-intact.
+
+**Implementation hints:**
+- Anchor: extend `DriveService` (currently local-drive-only per 01-09-SUMMARY.md) to query across all known drives in the DB, not just the currently-mounted one
+- UI placement: a "Find healthy alternative" button on the Invalid-filter view (lineage recommendation #2 above)
+- Query shape: join `MediaFileInstance × MediaFileVersion × MediaFile` filtered by `invalid = false` and same `MediaFile.id` as the selected `Invalid` row
+
+**Category:** lineage
+**Guard:** D-20 + CONCERNS.md § DriveService (D-32 fallback)
+**Effort:** M
+**Risk:** Cross-drive queries return rows whose physical drives are not currently mounted; the UI must distinguish "alternative exists in DB but drive not mounted" from "alternative does not exist". The query must include `Drive.mountState` (or equivalent) so the rehoming workflow knows whether to wait for mount or declare no alternative.
+
+#### `RenameService` `Optional::get` defensive guard at `:149`
+
+**Closes:** Open Question #6 → `RenameService#getName` `Optional::get` at `:149` will NPE if a version has no `Media` row
+
+**Closure direction:** Replace `Optional::get` with `orElseThrow(() -> new IllegalStateException("..."))` (or skip the rename for media-less versions, depending on the rename semantics) at `RenameService.java:149`. Minor defensive guard; not a baseline-backup-path defect (rename runs post-classification, and a media-less version would not reach rename), but worth landing as a small cleanup.
+
+**Implementation hints:**
+- Anchor: `src/main/java/org/nyusziful/pictureorganizer/Service/Rename/RenameService.java:149`
+- Replacement form: `mediaFileVersion.getMedia().stream().findFirst().orElseThrow(() -> new IllegalStateException("RenameService cannot rename a version with no Media row: id=" + mediaFileVersion.getId()))`
+- No test required beyond compile-checks; the path is defensive
+
+**Category:** lineage
+**Guard:** D-23 + CONCERNS.md § RenameService (D-32 fallback)
+**Effort:** S
+**Risk:** Throwing on the empty case may surface a previously-silent failure mode (a media-less version reaches rename for the first time and now crashes the rename task). The error message must include the version ID so the user can manually clean up the offending row rather than the rename task aborting opaquely.
