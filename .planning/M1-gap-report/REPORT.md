@@ -382,3 +382,31 @@ Additional items may be appended above by AUD plans 03–10 if their execution s
 <!-- PHASE-2-STRATEGY-INSERTION-POINT -->
 <!-- Phase 2 writes the Strategy section here, below Open Questions.    -->
 <!-- Phase 1 MUST NOT write below this marker.                          -->
+
+## Strategy
+
+### Pitfall 10 / AUD-06 Reassessment
+
+Phase 1's `AUD-06: Scale Blockers` subsection (lines 240-276 of the Phase-1-locked content above) populated the canonical `CONCERNS.md` items uncritically against the researcher's original Pitfall 10 framing. Verifying each item against the actual code (per **D-31**) produced a different verdict for several. This subsection records the upgrade / demote / reject for each, with the source-code anchor that drove the decision. AUD-06 itself stays as the Phase-1 historical finding (**D-26** append-only); this subsection is the reconciled view that downstream `scale-prep` recommendations cite as their sequencing anchor (per **D-32**, Pitfall 10 as reframed here is the **only** walked pitfall available as a strategy guard — Pitfalls 8, 9, 12, 13, 14 remain advisory-only per **D-11**; **Pitfall 11 was rejected per D-30**).
+
+| Item | Original AUD-06 framing | After verification | Verdict | Verifying anchor |
+|------|-------------------------|--------------------|---------|------------------|
+| EAGER fetch on `MediaFileVersion` / `MediaFileInstance` / `MediaFile` | Blocker — N+1 on version-tree walks | Confirmed real; switch to LAZY + JOIN FETCH on hot import/scan paths before any library-wide scan | **Upgrade (locked rule 1)** | Entity `@OneToMany` / `@ManyToOne` annotations in `src/main/java/org/nyusziful/pictureorganizer/DAL/Entity/MediaFileVersion.java`, `MediaFile.java`, `MediaFileInstance.java` (per AUD-06 #2) |
+| Hibernate DEBUG/TRACE logging during scans | Logging-noise blocker | Confirmed real; turn DEBUG/TRACE down for scan runs | **Upgrade (locked rule 2)** | `src/main/resources/log4j2.xml:22-40` |
+| Per-call commit on every `CRUDDAOImpHib` method | Blocker — 100k transactions | Escape hatch already exists: `batch=true` parameter on every CRUD method (`:30-209`); root-cause closure is "import path uses `batch=true`" | **Demote** (rule reformulated as transactional-boundary discipline, locked rule 3) | `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/CRUDDAOImpHib.java:30-209` |
+| `c3p0.unreturnedConnectionTimeout=2 s` | Blocker — drops connections during long ops | Symptom-fix; root cause is holding a connection during filesystem I/O | **Subsume into rule 3** (transactional-boundary discipline: EM released before file I/O; `batch=true` for clusters of DB calls only; never bracket a hash computation inside a `batch=true` window) | Same anchor (`CRUDDAOImpHib.java:30-209` + service-layer transaction usage) |
+| `loadDirectoryVersions` O(n²) over folder pairs | Blocker — quadratic at full directory count | Per-MediaDirectory scope (`WHERE mf.media_directory_id = (:id)` — bounded by versions in ONE MediaDirectory, not library-wide); 3-pass nested loops at `:180-228` are bounded by realistic copy counts per directory | **Reject** | `src/main/java/org/nyusziful/pictureorganizer/DAL/DAO/MediaGeneralDAOImplHib.java:120` |
+| `reOrganizeFilesInSubFolders` heap exhaustion | Blocker — heap exhaustion on full library | Body commented out at `:235-296`; method is scoped to user-selected subtree, not library-wide | **Demote to footnote** | `src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileInstanceService.java:235-296` |
+| `TIFFHash` 2 GB single-piece branch allocation | Blocker — OOM on RAW > 2 GB | No real-world RAW reaches 2 GB pixel matrix; ~50–100 MP cameras allocate ~88–175 MB max for the single-piece branch | **Demote to memory-waste footnote** | `src/main/java/org/nyusziful/pictureorganizer/Service/Hash/TIFFHash.java:90-107` (`bufferSize = Integer.MAX_VALUE`) |
+| Lack of resumable-scan checkpoint | Blocker — multi-day scan with no resume | Re-runnable idempotent scan already implemented: `(drive, path) + size + mtime` guard short-circuits the hash recompute on already-imported untouched files; re-walking all folders every run catches new/changed via mtime/size delta. **Future scan/import code MUST NOT replace this with a literal checkpoint-file or a "skip already-scanned folder" shortcut.** | **Upgrade (locked rule 5 — preservation rule)** | `src/main/java/org/nyusziful/pictureorganizer/Service/MediaFileInstanceService.java:369-394` |
+| Pre-scan dry-run sample | (Not in original AUD-06) | Pre-scan 1% sample dry-run at ~1k files measures rate before committing to a multi-day scan | **Upgrade (locked rule 4)** | New rule (operational discipline; no existing code anchor) |
+
+**Citation policy reminder for downstream Strategy subsections (per D-32):**
+
+- Pitfall 10 (as reframed in the table above — the **5 locked rules**: EAGER → LAZY + JOIN FETCH, log-level discipline, transactional-boundary discipline, pre-scan 1 % sample, idempotent re-runnable scan preservation) is the only walked-pitfall citation Strategy recommendations may use as a guard.
+- Pitfalls 8, 9, 12, 13, 14 remain advisory-only per Phase-1 **D-11** — must NOT be cited as locked guards in any Strategy recommendation.
+- **Pitfall 11 was rejected (D-30)** — the multi-drive "two-phase independent-drive verification before dedup" framing does not apply to this project's locally-aggregated single-substrate model. Bit-rot detection over time lives inside v2 `EXEC-*` internal sequencing if/when implemented, not as a Phase-2 Strategy ordering anchor. Recommendations MUST NOT cite Pitfall 11 as an ordering anchor or guard.
+- Where a recommendation has no walked-pitfall guard, it cites a `CONCERNS.md` entry name + a Phase-1 **D-NN** decision as the guard reference instead (**D-32** fallback).
+- Pitfall 5 (DB-only single-point-of-failure) is locked but its closure is `GOV-*` deferred per **D-24** / **D-25** — Strategy may name it once but does not gate any M1 work on it.
+
+**Note on AUD-06 in the report:** Phase 1's AUD-06 section above is the historical Phase-1 finding and is preserved unchanged per **D-26**. This Reassessment is the reconciled view; readers see both, with this subsection naming what survived as a locked rule and what was demoted or rejected, and why.
