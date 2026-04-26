@@ -857,3 +857,57 @@ These recommendations close the UI/workflow gaps surfaced by AUD-07 and the UI-s
 **Effort:** S
 **Risk:** Listing alternatives on cold/un-mounted drives without a clear visual distinction (mounted vs cold) leads the user to treat both as equally available; the cold-drive rows must be visually muted (greyed-out, italic) and not selectable for action until the drive is mounted.
 **Depends on:** lineage § Cross-drive byte-healthy alternative view
+
+### dedup [v2]
+
+**Depends on:** classification, lineage, GOV-* deferred provenance work | **Unblocks:** (terminal — final downstream category)
+
+**Out of M1 scope.** Dedup is `EXEC-06` per ROADMAP / REQUIREMENTS.md v2 catalog and depends on classification + lineage closure plus the deferred `GOV-*` self-governance family (in-band provenance writeback per `GOV-02`, post-EOI MD5 trailer per `GOV-03`). The recommendations below are listed inside this category to satisfy STR-03 (the category exists in the report so the closure path is visible) but every one is tagged `[v2]` — no M1 work is committed to dedup. Per D-30, the multi-drive "two-phase independent-drive verification before dedup" framing (Pitfall 11) was rejected for this project's locally-aggregated single-substrate model; the dedup recommendations below are motivated by D-25 baseline-durability and the EXEC-* family, NOT by Pitfall 11.
+
+#### `[v2]` Recent-re-verification gate before dedup eligibility
+
+**Closes:** Forward-references EXEC-05 / EXEC-06 — `MediaFileInstance.lastVerified` recency window and independent-drive requirement before any version is eligible for dedup
+
+**Closure direction:** When EXEC-06 is implemented, a `MediaFileInstance` is dedup-eligible only if its `MediaFileVersion` has at least two `MediaFileInstance` rows whose `lastVerified` falls within a configurable recency window (e.g., 90 days) AND those instances live on independently-mounted physical drives. The verify pass re-computes all three hashes (`fullHash`, `mediaHash`, `exifHash`) and stores them separately so a partial rewrite (e.g., EXIF rewritten by another tool) does not trigger a false-positive integrity failure on the pixels. Until EXEC-05 is implemented, no version is dedup-eligible.
+
+**Implementation hints:**
+- Anchor: extends `MediaFileInstance` schema with a `lastVerified` timestamp column (separate v2 migration)
+- The recency-window value is a configuration constant — choose based on the user's library churn rate
+- "Independent" means different physical drives with different filesystem signatures — DriveService's drive-identity tracking feeds this
+
+**Category:** dedup [v2]
+**Guard:** D-25 + CONCERNS.md § Integrity (D-32 fallback; per D-30 the rejected multi-drive verification framing is intentionally NOT cited)
+**Effort:** L [v2]
+**Risk:** A configurable recency window that's too long (e.g., 1 year) lets bit-rot slip past the gate; too short (e.g., 7 days) makes the gate a constant re-verify treadmill. The default value must be informed by a real measurement of the user's library bit-rot incidence — feeds DATA-* future-milestone scope.
+
+#### `[v2]` Two-phase dedup operation: mark, verify, delete
+
+**Closes:** Forward-references EXEC-06 — dedup is a two-phase operation: (1) mark `MediaFileInstance` as "dedup candidate" and wait, (2) run verification on the kept instance(s), (3) only then delete
+
+**Closure direction:** When EXEC-06 is implemented, dedup never deletes in a single phase. The mark-candidate phase persists a "to-be-deleted" intent without removing data; the verify phase re-hashes the surviving instances; the delete phase runs only after verify confirms the kept instances match their stored hashes. Failure at any phase aborts the cycle and leaves the candidates untouched.
+
+**Implementation hints:**
+- Anchor: introduce a `dedup_intent` table (or a `MediaFileInstance.dedup_state` column) keyed by instance ID, with values `marked / verified / deleted / aborted`
+- The verify phase consumes the recent-re-verification gate from the prior recommendation
+- A failed verify must NOT silently abort — it must surface to the user with the specific instance and hash mismatch
+
+**Category:** dedup [v2]
+**Guard:** D-25 + CONCERNS.md § DriveService (D-32 fallback)
+**Effort:** L [v2]
+**Risk:** A two-phase operation whose phase transitions are not transactionally bracketed can leave the system in a half-deleted state if interrupted (e.g., crash between verify-success and actual delete). The phase-state column must be the source of truth, and recovery on startup must replay un-completed phases — never mark a deletion as "presumed complete" without confirming.
+
+#### `[v2]` Verified-instance count threshold (≥2 byte-verified independent instances)
+
+**Closes:** Forward-references EXEC-06 + D-20 healthy-alternative principle — a version is dedup-eligible only when ≥2 byte-verified independent instances exist on different physical drives
+
+**Closure direction:** The eligibility check enforces a hard floor: a `MediaFileVersion` is never dedup-eligible if it has only one verified instance. The single-instance case is the "single-instance, unverifiable" classification per D-20 baseline-inclusion rule and per the gap-report's Open Question #4 (pre-M1 backup existence). Dedup acts only on the "multiple verified instances" surplus.
+
+**Implementation hints:**
+- Anchor: the eligibility check in EXEC-06's dedup-candidate query
+- The threshold is `≥2` by default; the configuration could allow `≥3` for higher-trust profiles, but never `<2`
+- This recommendation interlocks with the recent-re-verification gate above — both must pass
+
+**Category:** dedup [v2]
+**Guard:** D-20 + CONCERNS.md § Comparison (D-32 fallback)
+**Effort:** M [v2]
+**Risk:** A `≥2` threshold sounds safe but masks a subtle case: two instances on two drives that were both copies of the same original through a single bad cable (per the same-substrate-touched concern noted in Phase-1 advisory pitfalls). The closure should add a "different-cable-history" or "different-drive-acquisition-time" bias to the independence check — not just "different physical drive" — but that's a v2 refinement, captured here as a future risk-mitigation TODO inside EXEC-06's design.
