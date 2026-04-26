@@ -379,6 +379,18 @@ Items this phase could not resolve from sources alone, or items the owner locked
 
 Additional items may be appended above by AUD plans 03–10 if their execution surfaces new unresolved questions; none are expected per research's "Missing" catalogs, but the subsection is the single canonical home for them.
 
+### Future-Milestone Categories (out of scope for Milestone 1)
+
+Per ROADMAP success criterion #5 and PROJECT.md / REQUIREMENTS.md v2 catalogs, the Milestone 1 report names the v2 future-milestone categories so the roadmap reflects the full vision without committing to it. None of the categories below are M1 deliverables; they are listed here so a fresh reader sees the closure path beyond M1.
+
+- **`DATA-*` — One-shot data-state audit of the real ~100k-file library (out of M1 scope).** Measures what the code-and-strategy review of M1 cannot: how many files already have a hash recorded, how many have parseable EXIF, how many fall into each candidate classification bin (`DATA-01`); the source-camera / source-device inventory from EXIF across the library, grounding the per-device trust-tier work (`DATA-02`); the drive / backup-location inventory with per-drive counts and overlap estimates (`DATA-03`).
+
+- **`EXEC-*` — Baseline execution (out of M1 scope).** The actual run of the baseline-backup workflow: hashing + three-way integrity pipeline implemented end-to-end (`EXEC-01`); classification engine populating the 4 bins with an audit trail (`EXEC-02`); human-review UI for surfacing ambiguous lineage decisions with recorded reasoning (`EXEC-03`); in-band `porg:ImageHash` writeback wiring the existing `JPGHash#writeImageHash` into the classification path (`EXEC-04`); two-phase independent-drive verification before any dedup is eligible (`EXEC-05`); dedup based on verified instances (`EXEC-06`). Phase 2's Strategy section covers the prep work; the actual baseline-execution implementation is v2.
+
+- **`GOV-*` — Self-governance and watching (explicitly deferred per PROJECT.md / REQUIREMENTS.md).** Folder-watcher service wired to capture filesystem changes after baseline (`GOV-01`, partial implementation exists in sibling package `org.nyusziful.Main.*` per Open Question #3); EXIF written back into the JPG body so provenance survives DB loss (`GOV-02`, latent affordance via `JPGHash#writeImageHash` / `writeXmpIntegrity` / `addBackupExif`); full content MD5 appended after the JPEG EOI marker (`GOV-03`, post-EOI MD5 trailer scheme deferred per recent commit notes per PROJECT.md). The `GOV-*` family closes the DB-only-durability risk noted in AUD-06 and Pitfall 5 — but the closure itself is post-baseline.
+
+These three categories are referenced by the Strategy section above only via `[v2]` tags on individual recommendations; no M1 work is committed to any of them. The owner may renumber or split these into proposed M2.x phases when reviewing this report — this subsection is the bridge.
+
 <!-- PHASE-2-STRATEGY-INSERTION-POINT -->
 <!-- Phase 2 writes the Strategy section here, below Open Questions.    -->
 <!-- Phase 1 MUST NOT write below this marker.                          -->
