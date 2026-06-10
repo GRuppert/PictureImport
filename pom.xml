@@ -48,6 +48,8 @@
                     <additionalClasspathElements>
                         <additionalClasspathElement>${java.home}/lib/jfxrt.jar</additionalClasspathElement>
                     </additionalClasspathElements>
+                    <!-- folderwatch uses the FFM API; suppresses the JDK 25 native-access warning. -->
+                    <argLine>--enable-native-access=ALL-UNNAMED</argLine>
                 </configuration>
             </plugin>
             <plugin>
@@ -197,6 +199,13 @@
             <groupId>com.adobe.xmp</groupId>
             <artifactId>xmpcore</artifactId>
             <version>6.1.11</version>
+        </dependency>
+        <!-- Recursive Windows folder watcher (ReadDirectoryChangesW + IOCP via FFM).
+             Built for JDK 25 (class file 69) — requires running on JDK >= 25. -->
+        <dependency>
+            <groupId>com.avantra</groupId>
+            <artifactId>folderwatch</artifactId>
+            <version>0.1.0</version>
         </dependency>
         <dependency>
             <groupId>com.garmin.fit</groupId>

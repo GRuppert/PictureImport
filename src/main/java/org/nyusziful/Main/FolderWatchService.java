@@ -1,28 +1,40 @@
 package org.nyusziful.Main;
 
+import com.avantra.folderwatch.Filter;
+import com.avantra.folderwatch.FolderWatcher;
+import com.avantra.folderwatch.StableEvent;
+import com.avantra.folderwatch.StableFileWatcher;
 import org.nyusziful.pictureorganizer.Service.Hash.JPGHash;
 import org.nyusziful.pictureorganizer.Service.Hash.MediaFileHash;
 import org.nyusziful.pictureorganizer.DTO.ImageDTO;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.*;
+import java.nio.file.Path;
 import java.util.EnumSet;
 import java.util.Set;
 
 /**
- * Watches a directory for newly created JPEG files and checks their import status.
+ * Watches a directory tree for newly arrived JPEG files and checks their import status.
  *
- * <p>For each new JPEG detected the service computes its canonical hash and checks:
+ * <p>Watching is delegated to the {@code com.avantra:folderwatch} library: a recursive
+ * {@link FolderWatcher} (ReadDirectoryChangesW + IOCP via the FFM API) feeds a
+ * {@link StableFileWatcher} that debounces write bursts and probes for writer locks, so a
+ * file is surfaced only once it has finished being written — even a multi-minute copy of a
+ * large file. This replaces the previous {@code java.nio.file.WatchService} implementation
+ * and its fixed 200&nbsp;ms "hope the writer is done" sleep.
+ *
+ * <p>For each settled JPEG the service computes its image hash and checks:
  * <ol>
  *   <li>Whether the file is already recorded in the database.</li>
  *   <li>Whether an EXIF backup (.bak) file exists next to it.</li>
- *   <li>Whether a canonical hash is already embedded inside the file.</li>
+ *   <li>Whether an image hash is already embedded inside the file.</li>
  * </ol>
  * The result is reported to the registered {@link FileEventListener}.
  *
  * <p>Watching can be temporarily suspended with {@link #pause()} and restarted with
- * {@link #resume()} without stopping the background thread.
+ * {@link #resume()} without tearing down the watcher; events raised while paused are
+ * discarded.
  */
 public class FolderWatchService {
 
@@ -35,7 +47,7 @@ public class FolderWatchService {
 
     public interface FileEventListener {
         /**
-         * Called (from the watch thread) when a new JPEG is detected.
+         * Called (from the watcher's scheduler thread) when a new JPEG has settled.
          *
          * @param file   the detected file
          * @param status set of conditions that still need to be fulfilled (may be empty)
@@ -50,8 +62,8 @@ public class FolderWatchService {
     private volatile boolean paused = false;
     private volatile boolean running = false;
 
-    private WatchService watchService;
-    private Thread watchThread;
+    private FolderWatcher folderWatcher;
+    private StableFileWatcher stableWatcher;
 
     public FolderWatchService(Path watchDir, HashChecker hashChecker) {
         this.watchDir = watchDir;
@@ -64,26 +76,24 @@ public class FolderWatchService {
 
     public void start() throws IOException {
         if (running) return;
-        watchService = FileSystems.getDefault().newWatchService();
-        watchDir.register(watchService, StandardWatchEventKinds.ENTRY_CREATE);
+        folderWatcher = FolderWatcher.create();
+        stableWatcher = StableFileWatcher.builder(this::onStableEvent).build();
+        // Gate at the raw-event level so changes made while paused never settle into events.
+        folderWatcher.setListener(ev -> {
+            if (!paused) stableWatcher.accept(ev);
+        });
+        folderWatcher.watch(watchDir, Filter.defaults());
         running = true;
-        watchThread = new Thread(this::watchLoop, "FolderWatchService");
-        watchThread.setDaemon(true);
-        watchThread.start();
     }
 
     public void stop() {
+        if (!running) return;
         running = false;
-        try {
-            if (watchService != null) watchService.close();
-        } catch (IOException ignored) {
-        }
-        if (watchThread != null) {
-            watchThread.interrupt();
-        }
+        if (folderWatcher != null) folderWatcher.close();
+        if (stableWatcher != null) stableWatcher.close();
     }
 
-    /** Temporarily ignore file-system events without stopping the background thread. */
+    /** Temporarily ignore file-system events without stopping the watcher. */
     public void pause() {
         paused = true;
     }
@@ -99,32 +109,22 @@ public class FolderWatchService {
 
     // -------------------------------------------------------------------------
 
-    private void watchLoop() {
-        while (running) {
-            WatchKey key;
-            try {
-                key = watchService.take();
-            } catch (InterruptedException | ClosedWatchServiceException e) {
-                break;
-            }
-            for (WatchEvent<?> event : key.pollEvents()) {
-                if (!paused && event.kind() == StandardWatchEventKinds.ENTRY_CREATE) {
-                    @SuppressWarnings("unchecked")
-                    Path created = watchDir.resolve(((WatchEvent<Path>) event).context());
-                    File file = created.toFile();
-                    if (isJpeg(file)) {
-                        handleNewFile(file);
-                    }
+    private void onStableEvent(StableEvent ev) {
+        switch (ev.kind()) {
+            case READY, RENAMED -> {
+                File file = ev.absolutePath().toFile();
+                if (isJpeg(file)) {
+                    handleNewFile(file);
                 }
             }
-            if (!key.reset()) break;
+            case DELETED, OVERFLOW -> {
+                // Not acted on yet: deletes are out of scope for import detection, and an
+                // overflow rescan belongs to a future milestone (full-directory reconcile).
+            }
         }
     }
 
     private void handleNewFile(File file) {
-        // Small delay to let the OS finish writing before we read the file
-        try { Thread.sleep(200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-
         Set<FileStatus> status = EnumSet.noneOf(FileStatus.class);
 
         ImageDTO dto = MediaFileHash.getHash(file);
