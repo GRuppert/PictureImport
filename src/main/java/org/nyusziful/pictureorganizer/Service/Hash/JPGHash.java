@@ -130,7 +130,10 @@ public class JPGHash implements Hasher {
                     allSegmentsLength += segment.getLength();
                     byte[] bytes = writeBytes(bis, bos, segment.getLength());
                     totalBytesWritten += bytes.length;
-                    if (segment.getId().equals("Exif\0\0")) {
+                    // Back up only the main image's Exif (the first one) — an MPF
+                    // trailer JPEG after the main EOI carries its own Exif segment
+                    // and must stay byte-untouched.
+                    if (!result && segment.getId().equals("Exif\0\0")) {
                         final byte[] chars = orig ? BACKUPID.getBytes() : BACKUP_EST_ID.getBytes();
                         for (int i = 0; i < chars.length; i++) {
                             bytes[i+4] = chars[i];
@@ -165,9 +168,8 @@ public class JPGHash implements Hasher {
 
     public static boolean validateAgainstBackupExif(File file, JPEGMediaFileStruct fileStruct) {
         if (fileStruct.isBackup()) {
-            try {
-                FileInputStream fis = new FileInputStream(file);
-                BufferedInputStream bis = new BufferedInputStream(fis);
+            try (FileInputStream fis = new FileInputStream(file);
+                 BufferedInputStream bis = new BufferedInputStream(fis)) {
                 ImageDTO hash = getHash(file);
                 byte[] exif = null;
                 byte[] backup = null;

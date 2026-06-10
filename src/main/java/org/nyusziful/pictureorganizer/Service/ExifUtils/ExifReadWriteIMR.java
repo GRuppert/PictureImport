@@ -247,7 +247,9 @@ public class ExifReadWriteIMR {
 
     //_tagType == exiftool TagId
     public static ArrayList<String[]> readMeta(File file) throws ImageProcessingException, IOException {
-        return readMeta(new FileInputStream(file), file.getName());
+        try (FileInputStream inputStream = new FileInputStream(file)) {
+            return readMeta(inputStream, file.getName());
+        }
     }
 
     public static ArrayList<String[]> readMeta(InputStream inputStream, String name) throws ImageProcessingException, IOException {
