@@ -4,7 +4,7 @@ import com.avantra.folderwatch.Filter;
 import com.avantra.folderwatch.FolderWatcher;
 import com.avantra.folderwatch.StableEvent;
 import com.avantra.folderwatch.StableFileWatcher;
-import org.nyusziful.pictureorganizer.Service.Hash.JPGHash;
+import org.nyusziful.pictureorganizer.Service.Hash.JpegXmpStore;
 import org.nyusziful.pictureorganizer.Service.Hash.MediaFileHash;
 import org.nyusziful.pictureorganizer.DTO.ImageDTO;
 
@@ -142,7 +142,7 @@ public class FolderWatchService {
         }
 
         // 3. Check image hash embedded in file
-        if (!JPGHash.hasImageHash(file)) {
+        if (!JpegXmpStore.getInstance().hasImageHash(file)) {
             status.add(FileStatus.HASH_MISSING);
         }
 

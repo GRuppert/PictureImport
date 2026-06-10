@@ -35,12 +35,9 @@ public class JPGHash implements Hasher {
     private static final String BACKUPID = "Backup";
     private static final String BACKUP_EST_ID = "BakEst";
 
-    // porg: namespace field names (stored inside the XMP APP1 segment).
-    public static final String PORG_IMAGE_HASH = "ImageHash";
-    public static final String PORG_XMP_INTEGRITY  = "XmpIntegrity";
-
-    /** Placeholder used by the zero-before-hash protocol: 11 base64-nopad chars decoding to 8 zero bytes. */
-    private static final String XMP_INTEGRITY_ZERO_PLACEHOLDER = "AAAAAAAAAAA";
+    // porg: namespace field names — canonical definitions live in JpegXmpStore.
+    public static final String PORG_IMAGE_HASH = JpegXmpStore.PORG_IMAGE_HASH;
+    public static final String PORG_XMP_INTEGRITY  = JpegXmpStore.PORG_XMP_INTEGRITY;
 
     private static long startOfImageJPG(BufferedInputStream in) throws IOException {
         int lastReadByte;
@@ -550,156 +547,32 @@ public class JPGHash implements Hasher {
     }
 
     // -------------------------------------------------------------------------
-    // ImageHash + XmpIntegrity (XMP APP1 segment, porg: namespace)
+    // ImageHash + XmpIntegrity — logic lives in JpegXmpStore (refactor Phase 2);
+    // these static delegates keep existing callers and tests compiling.
     // -------------------------------------------------------------------------
 
-    /**
-     * Returns {@code true} if the file already contains a {@code porg:ImageHash}
-     * property inside an XMP APP1 segment.
-     */
     public static boolean hasImageHash(File file) {
-        return readImageHash(file) != null;
+        return JpegXmpStore.getInstance().hasImageHash(file);
     }
 
-    /**
-     * Reads {@code porg:ImageHash} from the XMP APP1 segment.
-     *
-     * @return the 32-char hex hash, or {@code null} if not present / unreadable
-     */
     public static String readImageHash(File file) {
-        try {
-            String b64 = readPorgString(file, PORG_IMAGE_HASH);
-            return b64 == null ? null : base64NoPadToHex(b64);
-        } catch (Exception e) {
-            LOG.warn("readImageHash failed for {}: {}", file, e.getMessage());
-            return null;
-        }
+        return JpegXmpStore.getInstance().readImageHash(file);
     }
 
-    /**
-     * Writes {@code porg:ImageHash} (hex input, base64-nopad on disk) into the
-     * XMP APP1 segment. Inserts a new XMP APP1 segment after SOI if none exists,
-     * or merges into the existing one. All other JPEG bytes are preserved verbatim.
-     *
-     * @return {@code true} on success
-     */
     public static boolean writeImageHash(File file, String hexHash) {
-        try {
-            JPEGMediaFileStruct struct = scan(file);
-            JPEGSegment xmpSeg = XmpAppSegment.findXmpApp1(struct);
-            String packet = xmpSeg == null ? null : XmpAppSegment.readPacket(file, xmpSeg);
-            XMPMeta meta = XmpAppSegment.parseOrCreate(packet);
-            meta.setProperty(XmpAppSegment.PORG_NS, PORG_IMAGE_HASH, hexToBase64NoPad(hexHash));
-            String newPacket = XmpAppSegment.serialize(meta);
-            byte[] newSeg = XmpAppSegment.buildApp1Segment(newPacket);
-            return XmpAppSegment.rewriteWithXmpSegment(file, struct, xmpSeg, newSeg);
-        } catch (Exception e) {
-            LOG.error("writeImageHash failed for {}: {}", file, e.getMessage());
-            return false;
-        }
+        return JpegXmpStore.getInstance().writeImageHash(file, hexHash);
     }
 
-    /** Reads {@code porg:XmpIntegrity} (16-char hex form), or {@code null}. */
     public static String readXmpIntegrity(File file) {
-        try {
-            String b64 = readPorgString(file, PORG_XMP_INTEGRITY);
-            return b64 == null ? null : base64NoPadToHex(b64);
-        } catch (Exception e) {
-            LOG.warn("readXmpIntegrity failed for {}: {}", file, e.getMessage());
-            return null;
-        }
+        return JpegXmpStore.getInstance().readXmpIntegrity(file);
     }
 
-    /**
-     * Computes and writes {@code porg:XmpIntegrity} — the first 8 bytes of MD5
-     * over the serialised XMP packet with the XmpIntegrity value zeroed out.
-     * Protects against silent tampering of the {@code porg:} subtree.
-     *
-     * @return {@code true} on success
-     */
     public static boolean writeXmpIntegrity(File file) {
-        try {
-            JPEGMediaFileStruct struct = scan(file);
-            JPEGSegment xmpSeg = XmpAppSegment.findXmpApp1(struct);
-            String packet = xmpSeg == null ? null : XmpAppSegment.readPacket(file, xmpSeg);
-            XMPMeta meta = XmpAppSegment.parseOrCreate(packet);
-
-            // Step 1: install zero placeholder, serialise, hash.
-            meta.setProperty(XmpAppSegment.PORG_NS, PORG_XMP_INTEGRITY, XMP_INTEGRITY_ZERO_PLACEHOLDER);
-            String zeroed = XmpAppSegment.serialize(meta);
-            byte[] md5 = MessageDigest.getInstance("MD5").digest(zeroed.getBytes(StandardCharsets.UTF_8));
-            byte[] shortHash = Arrays.copyOf(md5, 8);
-            String integrityB64 = Base64.getEncoder().withoutPadding().encodeToString(shortHash);
-
-            // Step 2: replace placeholder with computed value, re-serialise, rewrite segment.
-            meta.setProperty(XmpAppSegment.PORG_NS, PORG_XMP_INTEGRITY, integrityB64);
-            String finalPacket = XmpAppSegment.serialize(meta);
-            byte[] newSeg = XmpAppSegment.buildApp1Segment(finalPacket);
-
-            // We need the *current* xmpSeg from the on-disk state at the time of rewrite;
-            // we already have it from the scan above since no other write intervened.
-            return XmpAppSegment.rewriteWithXmpSegment(file, struct, xmpSeg, newSeg);
-        } catch (Exception e) {
-            LOG.error("writeXmpIntegrity failed for {}: {}", file, e.getMessage());
-            return false;
-        }
+        return JpegXmpStore.getInstance().writeXmpIntegrity(file);
     }
 
-    /**
-     * Returns {@code true} if the stored {@code porg:XmpIntegrity} matches the
-     * value re-computed from the current {@code porg:} subtree.
-     * Also returns {@code false} if no integrity value is stored or the file
-     * can't be parsed.
-     */
     public static boolean verifyXmpIntegrity(File file) {
-        try {
-            JPEGMediaFileStruct struct = scan(file);
-            JPEGSegment xmpSeg = XmpAppSegment.findXmpApp1(struct);
-            if (xmpSeg == null) return false;
-            String packet = XmpAppSegment.readPacket(file, xmpSeg);
-            XMPMeta meta = XmpAppSegment.parseOrCreate(packet);
-            String stored = meta.getPropertyString(XmpAppSegment.PORG_NS, PORG_XMP_INTEGRITY);
-            if (stored == null) return false;
-
-            meta.setProperty(XmpAppSegment.PORG_NS, PORG_XMP_INTEGRITY, XMP_INTEGRITY_ZERO_PLACEHOLDER);
-            String zeroed = XmpAppSegment.serialize(meta);
-            byte[] md5 = MessageDigest.getInstance("MD5").digest(zeroed.getBytes(StandardCharsets.UTF_8));
-            String recomputed = Base64.getEncoder().withoutPadding()
-                    .encodeToString(Arrays.copyOf(md5, 8));
-            return recomputed.equals(stored);
-        } catch (Exception e) {
-            LOG.warn("verifyXmpIntegrity failed for {}: {}", file, e.getMessage());
-            return false;
-        }
-    }
-
-    // ── Internal helpers ────────────────────────────────────────────────────────
-
-    private static String readPorgString(File file, String field) throws IOException, XMPException {
-        JPEGMediaFileStruct struct = scan(file);
-        JPEGSegment xmpSeg = XmpAppSegment.findXmpApp1(struct);
-        if (xmpSeg == null) return null;
-        String packet = XmpAppSegment.readPacket(file, xmpSeg);
-        if (packet == null) return null;
-        XMPMeta meta = XmpAppSegment.parseOrCreate(packet);
-        return meta.getPropertyString(XmpAppSegment.PORG_NS, field);
-    }
-
-    private static String hexToBase64NoPad(String hex) {
-        byte[] bytes = new byte[hex.length() / 2];
-        for (int i = 0; i < bytes.length; i++) {
-            bytes[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
-        }
-        return Base64.getEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    private static String base64NoPadToHex(String b64) {
-        byte[] bytes = Base64.getDecoder().decode(b64);
-        StringBuilder sb = new StringBuilder(bytes.length * 2);
-        for (byte b : bytes) {
-            sb.append(String.format("%02x", b & 0xFF));
-        }
-        return sb.toString();
+        return JpegXmpStore.getInstance().verifyXmpIntegrity(file);
     }
 
     public static byte[] read_Digest(File file, BufferedInputStream fileStream, MessageDigest md5Digest, DigestInputStream in) throws IOException {

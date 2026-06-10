@@ -9,7 +9,9 @@ import org.nyusziful.pictureorganizer.DTO.ImageDTO;
 import org.nyusziful.pictureorganizer.Service.ExifUtils.ExifService;
 import org.nyusziful.pictureorganizer.Service.ExifUtils.MetadataChange;
 import org.nyusziful.pictureorganizer.Service.Hash.JPGHash;
+import org.nyusziful.pictureorganizer.Service.Hash.JpegXmpStore;
 import org.nyusziful.pictureorganizer.Service.Hash.MediaFileHash;
+import org.nyusziful.pictureorganizer.Service.Hash.XmpStore;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityTransaction;
@@ -36,6 +38,9 @@ public class ImportService {
     private static final Logger LOG = LoggerFactory.getLogger(ImportService.class);
 
     private static final String SOFTWARE_VERSION = "2.0";
+
+    /** All XMP reads/writes go through the store; JPG-only until a sidecar store exists. */
+    private final XmpStore xmpStore = JpegXmpStore.getInstance();
 
     /**
      * Persists the {@link Image} → {@link MediaFile} → {@link MediaFileVersion} graph
@@ -94,7 +99,7 @@ public class ImportService {
      * @return true on success
      */
     public boolean writeImageHashToFile(File file, String imageHash) {
-        return JPGHash.writeImageHash(file, imageHash);
+        return xmpStore.writeImageHash(file, imageHash);
     }
 
     /**
@@ -104,7 +109,7 @@ public class ImportService {
      * @return the 32-char hex hash, or {@code null} if not present
      */
     public String readImageHashFromFile(File file) {
-        return JPGHash.readImageHash(file);
+        return xmpStore.readImageHash(file);
     }
 
     /**
@@ -126,8 +131,8 @@ public class ImportService {
 
         writeHistory(file, imageHash);
         JPGHash.addBackupExif(file, true);
-        JPGHash.writeImageHash(file, imageHash);
-        JPGHash.writeXmpIntegrity(file);
+        xmpStore.writeImageHash(file, imageHash);
+        xmpStore.writeXmpIntegrity(file);
 
         try {
             List<MetadataChange> changes = List.of(new MetadataChange("_contentHash", null, imageHash));
