@@ -29,9 +29,11 @@ import java.util.List;
  *   <li>Compute the media-data-only {@link ImageDTO#mediaHash image hash}.</li>
  *   <li>Persist {@link Image}/{@link MediaFile}/{@link MediaFileVersion} graph.</li>
  *   <li>Create an EXIF backup (BACKUPID APP1 segment + {@code .bak} sidecar).</li>
- *   <li>Embed the image hash and integrity check into the JPEG XMP APP1 segment.</li>
- *   <li>Append an IMPORT history event to xmpMM:History (best-effort — relies on ExifTool).</li>
+ *   <li>Embed the image hash into the JPEG XMP APP1 segment.</li>
+ *   <li>Append an IMPORT history event to xmpMM:History (pure Java, via the XmpStore).</li>
  * </ol>
+ * Every XMP write goes through {@link XmpStore#update}, which recomputes
+ * {@code porg:XmpIntegrity} as a post-condition — no explicit integrity step needed.
  */
 public class ImportService {
 
@@ -114,12 +116,12 @@ public class ImportService {
 
     /**
      * End-to-end import orchestrator. Does the full sequence listed in the class
-     * javadoc. Returns {@code false} early when the hash cannot be computed.
+     * javadoc. Every step is mandatory — xmpMM:History is the provenance trail,
+     * so a failure in any step (including the history append) fails the import.
+     * A failed import can be re-run; the Phase 4 state machine will resume only
+     * the missing steps.
      *
-     * <p>The XMP-history step shells out to ExifTool via {@link ExifService}. If
-     * ExifTool is unavailable on the host, that step is logged as a warning but
-     * does not fail the import — the DB record and the in-file image hash are
-     * already persisted by then.
+     * @return {@code true} only when all steps succeeded
      */
     public boolean importFile(File file) {
         ImageDTO dto = MediaFileHash.getHash(file);
@@ -130,20 +132,21 @@ public class ImportService {
         }
 
         writeHistory(file, imageHash);
-        JPGHash.addBackupExif(file, true);
-        xmpStore.writeImageHash(file, imageHash);
-        xmpStore.writeXmpIntegrity(file);
+        if (!JPGHash.addBackupExif(file, true)) {
+            LOG.error("importFile: EXIF backup failed for {}", file);
+            return false;
+        }
+        if (!xmpStore.writeImageHash(file, imageHash)) {
+            LOG.error("importFile: embedding porg:ImageHash failed for {}", file);
+            return false;
+        }
 
         try {
             List<MetadataChange> changes = List.of(new MetadataChange("_contentHash", null, imageHash));
             ExifService.addXmpHistoryEvent(file, SOFTWARE_VERSION, changes, null);
         } catch (IOException | XMPException e) {
-            LOG.warn("importFile: XMP history write failed for {} (import otherwise succeeded): {}",
-                    file, e.getMessage());
-        } catch (RuntimeException e) {
-            // ExifTool not on PATH / other runtime failure from the shell call.
-            LOG.warn("importFile: XMP history write skipped for {} (ExifTool unavailable?): {}",
-                    file, e.getMessage());
+            LOG.error("importFile: XMP history write failed for {}: {}", file, e.getMessage());
+            return false;
         }
         return true;
     }

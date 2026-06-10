@@ -567,10 +567,6 @@ public class JPGHash implements Hasher {
         return JpegXmpStore.getInstance().readXmpIntegrity(file);
     }
 
-    public static boolean writeXmpIntegrity(File file) {
-        return JpegXmpStore.getInstance().writeXmpIntegrity(file);
-    }
-
     public static boolean verifyXmpIntegrity(File file) {
         return JpegXmpStore.getInstance().verifyXmpIntegrity(file);
     }

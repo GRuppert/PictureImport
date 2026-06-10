@@ -6,20 +6,14 @@ import com.adobe.internal.xmp.XMPMetaFactory;
 import com.adobe.internal.xmp.XMPSchemaRegistry;
 import com.adobe.internal.xmp.options.PropertyOptions;
 import com.adobe.internal.xmp.options.SerializeOptions;
-import com.drew.imaging.jpeg.JpegMetadataReader;
-import com.drew.imaging.ImageProcessingException;
-import com.drew.metadata.xmp.XmpDirectory;
 import org.apache.commons.io.FilenameUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.nyusziful.pictureorganizer.Service.Hash.JpegXmpStore;
 
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 
 /**
@@ -28,12 +22,12 @@ import java.util.List;
  * History entries are written to {@code xmpMM:History} using the {@code stEvt:} event
  * namespace for standard fields and the {@code porg:} namespace for project-specific fields.
  *
- * <p>Write strategy:
+ * <p>Write strategy (pure Java since refactor Phase 3 — no ExifTool involved):
  * <ul>
  *   <li>XMP sidecar ({@code .xmp}): modified in-memory with Adobe XMP Core, written directly.</li>
- *   <li>JPG and other image files: XMP extracted via metadata-extractor, modified in-memory,
- *       serialised to a temp file, then embedded back via exiftool (which handles APP1
- *       segment byte-offset management).</li>
+ *   <li>JPG: appended inside the XMP APP1 segment via the
+ *       {@link org.nyusziful.pictureorganizer.Service.Hash.XmpStore} choke-point, whose
+ *       {@code update} recomputes {@code porg:XmpIntegrity} as a post-condition.</li>
  * </ul>
  *
  * <p>{@code contentHash} is NOT stored as a dedicated per-entry field to save space in the
@@ -49,8 +43,6 @@ import java.util.List;
  * the only record of the hash of the completely untouched original file before any tooling ran.
  */
 public class XmpHistoryWriter {
-
-    private static final Logger LOG = LoggerFactory.getLogger(XmpHistoryWriter.class);
 
     /** PictureOrganizer proprietary XMP namespace. "porg" = PictureOrganizer. */
     public static final String PORG_NS = "https://pictureorganizer.nyusziful.org/xmp/1.0/";
@@ -94,39 +86,31 @@ public class XmpHistoryWriter {
                                 String ver,
                                 List<MetadataChange> changes,
                                 String previousImageHash) throws IOException, XMPException {
-        XMPMeta xmpMeta = readOrCreateXmpMeta(file);
-        appendHistoryEntry(xmpMeta, ver, changes, previousImageHash);
-        writeXmpToFile(xmpMeta, file);
+        String ext = FilenameUtils.getExtension(file.getName()).toLowerCase();
+        if ("xmp".equals(ext)) {
+            XMPMeta xmpMeta = readOrCreateSidecarMeta(file);
+            appendHistoryEntry(xmpMeta, ver, changes, previousImageHash);
+            writeXmpSidecar(xmpMeta, file);
+        } else {
+            // Image path: append inside the JPEG's XMP APP1 segment through the
+            // XmpStore choke-point; porg:XmpIntegrity is recomputed by update().
+            boolean ok = JpegXmpStore.getInstance().update(file,
+                    meta -> appendHistoryEntry(meta, ver, changes, previousImageHash));
+            if (!ok) {
+                throw new IOException("XMP history append failed for " + file);
+            }
+        }
     }
 
     // ── XMPMeta read ────────────────────────────────────────────────────────────
 
-    private static XMPMeta readOrCreateXmpMeta(File file) throws IOException, XMPException {
+    private static XMPMeta readOrCreateSidecarMeta(File file) throws IOException, XMPException {
         if (!file.exists()) {
             return XMPMetaFactory.create();
         }
-        String ext = FilenameUtils.getExtension(file.getName()).toLowerCase();
-        if ("xmp".equals(ext)) {
-            try (InputStream in = new FileInputStream(file)) {
-                return XMPMetaFactory.parse(in);
-            }
+        try (InputStream in = new FileInputStream(file)) {
+            return XMPMetaFactory.parse(in);
         }
-        return readXmpMetaFromImage(file);
-    }
-
-    private static XMPMeta readXmpMetaFromImage(File file) {
-        try {
-            Collection<XmpDirectory> dirs = JpegMetadataReader
-                    .readMetadata(file)
-                    .getDirectoriesOfType(XmpDirectory.class);
-            if (!dirs.isEmpty()) {
-                XMPMeta meta = dirs.iterator().next().getXMPMeta();
-                if (meta != null) return meta;
-            }
-        } catch (ImageProcessingException | IOException e) {
-            LOG.debug("Could not read existing XMP from {}, creating new: {}", file.getName(), e.getMessage());
-        }
-        return XMPMetaFactory.create();
     }
 
     // ── History entry construction ───────────────────────────────────────────────
@@ -169,15 +153,6 @@ public class XmpHistoryWriter {
 
     // ── Write back ───────────────────────────────────────────────────────────────
 
-    private static void writeXmpToFile(XMPMeta xmpMeta, File file) throws IOException, XMPException {
-        String ext = FilenameUtils.getExtension(file.getName()).toLowerCase();
-        if ("xmp".equals(ext)) {
-            writeXmpSidecar(xmpMeta, file);
-        } else {
-            writeXmpToImageViaExifTool(xmpMeta, file);
-        }
-    }
-
     private static void writeXmpSidecar(XMPMeta xmpMeta, File file) throws IOException, XMPException {
         byte[] bytes = XMPMetaFactory.serializeToBuffer(xmpMeta,
                 new SerializeOptions().setUseCompactFormat(true));
@@ -193,21 +168,4 @@ public class XmpHistoryWriter {
         }
     }
 
-    private static void writeXmpToImageViaExifTool(XMPMeta xmpMeta, File file) throws IOException, XMPException {
-        byte[] bytes = XMPMetaFactory.serializeToBuffer(xmpMeta,
-                new SerializeOptions().setUseCompactFormat(true));
-
-        File tmpXmp = File.createTempFile("porg_xmp_", ".xmp", file.getParentFile());
-        try {
-            try (OutputStream out = new FileOutputStream(tmpXmp)) {
-                out.write(bytes);
-            }
-            List<String> cmd = new ArrayList<>();
-            cmd.add("-xmp<=" + tmpXmp.getAbsolutePath());
-            cmd.add(file.getName());
-            ExifReadWriteET.updateExif(cmd, file.getParentFile());
-        } finally {
-            tmpXmp.delete();
-        }
-    }
 }

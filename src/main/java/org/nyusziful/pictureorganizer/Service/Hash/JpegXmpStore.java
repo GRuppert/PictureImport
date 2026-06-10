@@ -17,9 +17,10 @@ import java.util.Base64;
  * {@link XmpStore} implementation for JPEGs: the XMP packet lives in a standalone
  * APP1 segment (binary framing handled by {@link XmpAppSegment}).
  *
- * <p>Logic moved out of {@code JPGHash} in refactor Phase 2 — behaviour is
- * identical, including the swallow-and-log error convention. {@code JPGHash}'s
- * static XMP methods delegate here for backward compatibility.
+ * <p>Logic moved out of {@code JPGHash} in refactor Phase 2; {@code JPGHash}'s
+ * static XMP methods delegate here for backward compatibility. Since Phase 3,
+ * {@link #update} recomputes {@code porg:XmpIntegrity} as a post-condition of
+ * every mutation. Error convention: swallow, log, return {@code false}/{@code null}.
  */
 public final class JpegXmpStore implements XmpStore {
 
@@ -49,11 +50,14 @@ public final class JpegXmpStore implements XmpStore {
             String packet = xmpSeg == null ? null : XmpAppSegment.readPacket(file, xmpSeg);
             XMPMeta meta = XmpAppSegment.parseOrCreate(packet);
             mutation.apply(meta);
+            // Post-condition (refactor Phase 3): every update ends by recomputing
+            // porg:XmpIntegrity, so no mutation can leave a stale integrity value.
+            meta.setProperty(XmpAppSegment.PORG_NS, PORG_XMP_INTEGRITY, computeIntegrity(meta));
             String newPacket = XmpAppSegment.serialize(meta);
             byte[] newSeg = XmpAppSegment.buildApp1Segment(newPacket);
             return XmpAppSegment.rewriteWithXmpSegment(file, struct, xmpSeg, newSeg);
         } catch (Exception e) {
-            LOG.error("XMP update failed for {}: {}", file, e.getMessage());
+            LOG.error("XMP update failed for {}", file, e);
             return false;
         }
     }
@@ -92,14 +96,6 @@ public final class JpegXmpStore implements XmpStore {
     }
 
     @Override
-    public boolean writeXmpIntegrity(File file) {
-        // computeIntegrity zeroes the placeholder and hashes; the outer setProperty
-        // then installs the computed value — same two-step protocol as before.
-        return update(file, meta ->
-                meta.setProperty(XmpAppSegment.PORG_NS, PORG_XMP_INTEGRITY, computeIntegrity(meta)));
-    }
-
-    @Override
     public boolean verifyXmpIntegrity(File file) {
         try {
             JPEGMediaFileStruct struct = JPGHash.scan(file);
@@ -125,7 +121,13 @@ public final class JpegXmpStore implements XmpStore {
      */
     private static String computeIntegrity(XMPMeta meta) throws XMPException {
         meta.setProperty(XmpAppSegment.PORG_NS, PORG_XMP_INTEGRITY, XMP_INTEGRITY_ZERO_PLACEHOLDER);
-        String zeroed = XmpAppSegment.serialize(meta);
+        // Canonicalise through a parse cycle before hashing: XMPCore serialises
+        // freshly-built struct fields in insertion order but parsed ones sorted,
+        // so hashing the raw serialisation would not survive a read-back. A
+        // parse->serialise round-trip is stable, giving write and verify the
+        // same byte stream.
+        String zeroed = XmpAppSegment.serialize(
+                XmpAppSegment.parseOrCreate(XmpAppSegment.serialize(meta)));
         byte[] md5;
         try {
             md5 = MessageDigest.getInstance("MD5").digest(zeroed.getBytes(StandardCharsets.UTF_8));

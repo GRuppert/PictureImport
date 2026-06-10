@@ -159,12 +159,13 @@ public class XmpHistoryWriterTest {
         assertEquals("PictureOrganizer/test", ver2);
     }
 
-    // ── JPG — write via exiftool ─────────────────────────────────────────────────
+    // ── JPG — written pure-Java through the XmpStore choke-point ─────────────────
 
     @Test
     public void testAddEventToJpg_fileReadableAfterWrite() throws IOException, XMPException {
-        // Uses test resource JPG; copies to tmp dir to avoid modifying the original
-        String jpgResource = "20160627_173442_GT-I9195I-20160627_173443.jpg";
+        // Uses a structurally healthy test resource JPG; copies to tmp dir to
+        // avoid modifying the original
+        String jpgResource = "DSC08806.jpg";
         java.net.URL resource = getClass().getClassLoader().getResource(jpgResource);
         if (resource == null) {
             System.out.println("Skipping testAddEventToJpg — resource not found: " + jpgResource);
@@ -186,5 +187,39 @@ public class XmpHistoryWriterTest {
         // Copy must have been written to and remain a valid file
         assertTrue("Output JPG must exist", copy.exists());
         assertTrue("Output JPG must not be empty", copy.length() > 0);
+    }
+
+    /**
+     * A JPG whose APP1 declares a corrupt length (Samsung GT-I9195I writes 0x0004
+     * while a full Exif block follows) cannot be safely rewritten: the segment map
+     * is unknowable, so the store must refuse rather than risk corrupting bytes.
+     * ExifTool used to repair these silently; the pure-Java path classifies them
+     * as damaged instead. Repair support is a possible future work item.
+     */
+    @Test
+    public void testAddEventToJpg_corruptSegmentLengthIsRefused() throws IOException {
+        String jpgResource = "20160627_173442_GT-I9195I-20160627_173443.jpg";
+        java.net.URL resource = getClass().getClassLoader().getResource(jpgResource);
+        if (resource == null) {
+            System.out.println("Skipping corrupt-JPG test — resource not found: " + jpgResource);
+            return;
+        }
+        File original = new File(resource.getFile());
+        File copy = new File(tmp.getRoot(), "corrupt.jpg");
+        FileUtils.copyFile(original, copy);
+
+        long checksumBefore = FileUtils.checksumCRC32(copy);
+
+        try {
+            XmpHistoryWriter.addEvent(copy, "PictureOrganizer/test",
+                    List.of(new MetadataChange("_contentHash", null, "testcontent")), null);
+            fail("addEvent must refuse a JPG whose segment map cannot be established");
+        } catch (IOException | XMPException expected) {
+            // refused — expected
+        }
+
+        // The refused file must be byte-identical to before the attempt.
+        assertEquals("Refused file must not be modified",
+                checksumBefore, FileUtils.checksumCRC32(copy));
     }
 }

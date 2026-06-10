@@ -7,11 +7,9 @@ import java.io.File;
  * ({@code porg:} namespace properties live here).
  *
  * <p>{@link #update} is the one mutation path: load &rarr; parse &rarr; apply the
- * {@link XmpMutation} &rarr; serialise &rarr; rewrite atomically. Once the
- * integrity post-condition lands (refactor Phase 3), every {@code update} ends by
- * recomputing {@code porg:XmpIntegrity}, so callers cannot leave a stale
- * integrity hash behind; {@link #writeXmpIntegrity} then disappears from this
- * interface.
+ * {@link XmpMutation} &rarr; recompute {@code porg:XmpIntegrity} &rarr; serialise
+ * &rarr; rewrite atomically. The integrity recompute is a structural
+ * post-condition — callers cannot leave a stale integrity hash behind.
  *
  * <p>Implementations: {@link JpegXmpStore} (APP1 segment inside the JPEG).
  * A sidecar-based store for RAW files is planned but not built yet.
@@ -19,7 +17,8 @@ import java.io.File;
 public interface XmpStore {
 
     /**
-     * Applies {@code mutation} to the file's XMP packet and atomically rewrites it.
+     * Applies {@code mutation} to the file's XMP packet, recomputes
+     * {@code porg:XmpIntegrity}, and atomically rewrites the packet.
      * Creates the packet if the file has none.
      *
      * @return {@code true} on success; failures are logged and return {@code false}
@@ -41,17 +40,6 @@ public interface XmpStore {
 
     /** @return the stored {@code porg:XmpIntegrity} as 16-char hex, or {@code null} */
     String readXmpIntegrity(File file);
-
-    /**
-     * Computes and writes {@code porg:XmpIntegrity} — first 8 bytes of MD5 over the
-     * serialised packet with the integrity value zeroed.
-     *
-     * <p>Transitional (refactor Phase 2): callers must invoke this explicitly after
-     * the last XMP write. Phase 3 folds it into {@link #update} as a post-condition.
-     *
-     * @return {@code true} on success
-     */
-    boolean writeXmpIntegrity(File file);
 
     /**
      * @return {@code true} if the stored {@code porg:XmpIntegrity} matches the value
