@@ -3,16 +3,14 @@
 ## Current state
 
 - Branch: `claude1`.
-- **Phase 1 is complete in the working tree but not committed.** All
+- **Phase 1 is complete and committed (`8ead13a`).** All
   `CanonicalHash → ImageHash` renames done across production and test code,
   `MediaFileHash.getHash` cache + `forceCalc` overload added, big-I/O javadoc
   blocks added to `MediaFileHash.getHash`, `JPGHash.readDigest`,
   `TIFFHash.readDigest`, `MP4Hash.readDigest`. `ImportService.computeCanonicalHash`
   facade deleted; callers go through `MediaFileHash.getHash` directly.
   `XmpHistoryWriter`'s `previousCanonicalHash` parameter and the corresponding
-  XMP field are now `previousImageHash`. Commit when ready (one tight commit
-  for the rename + cache + javadoc, per the original "logically-scoped chunks"
-  rule).
+  XMP field are now `previousImageHash`.
 - `src/test/java/org/nyusziful/Main/ImportIntegrationTest.java` exists and is
   **red at step 3** (`porg:XmpIntegrity must verify right after import`,
   currently line 99 — was line 98 before Phase 1 added an import). This is
@@ -22,7 +20,7 @@
 - `mvn -Dtest=FolderWatchImportTest test` is green.
 - `mvn -Dtest=HashUnitTest test` is green (50/50).
 - `mvn -Dtest=XmpHistoryWriterTest test` is green (9/9).
-- **Side-quest test added (uncommitted):**
+- **Side-quest test added (committed in `8ead13a`):**
   `src/test/java/org/nyusziful/pictureorganizer/Service/Hash/HashSpeedComparisonTest.java`
   — benchmarks plain-MD5 vs trailer-read vs structure-parse-and-mask. Numbers
   in `.claude/HASH_DESIGN_MEMO.md`. Developer-eyeball benchmark, no asserts;
@@ -205,7 +203,7 @@ public static ImageDTO getHash(File file, boolean forceCalc) {
 
 ## Phases
 
-### Phase 1 — rename + cache + javadoc (mechanical, safe) — **DONE in working tree, uncommitted**
+### Phase 1 — rename + cache + javadoc (mechanical, safe) — **DONE, committed as `8ead13a`**
 
 - Renamed `CanonicalHash` → `ImageHash` everywhere:
   - `JPGHash.PORG_CANONICAL_HASH` → `PORG_IMAGE_HASH`
@@ -340,9 +338,9 @@ public MediaFileInstance readMediaFileInstance(File file);    // the persistence
 
 1. Read this file. Skim `.claude/HASH_DESIGN_MEMO.md` if you need the trailer
    sidebar context — but it's deferred, so don't act on it.
-2. `git status` — confirm branch `claude1`. Expect the Phase 1 changes plus
-   the new `HashSpeedComparisonTest.java` and `HASH_DESIGN_MEMO.md` to be
-   uncommitted. Ask the user before committing Phase 1.
+2. `git status` — confirm branch `claude1`. Phase 1 and the benchmark/memo
+   pair are committed (`8ead13a`); expect a clean tree apart from local
+   settings files.
 3. Land phases in order. After each phase, run:
    - `mvn -Dtest=HashUnitTest test`
    - `mvn -Dtest=FolderWatchImportTest test`
@@ -354,8 +352,5 @@ public MediaFileInstance readMediaFileInstance(File file);    // the persistence
    - Phase 4: rewrite `FolderWatchImportTest` to use `importFile`; all
      four green.
 4. Commit each phase separately with a focused message. Do not sweep phases
-   together. Do not commit without asking the user first. The
-   `HashSpeedComparisonTest.java` + `HASH_DESIGN_MEMO.md` pair is independent
-   of the refactor — commit (or discard) on its own; don't bundle with a
-   refactor phase.
+   together. Do not commit without asking the user first.
 5. If a phase uncovers an invariant the user hasn't confirmed, stop and ask.

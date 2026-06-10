@@ -154,7 +154,7 @@ REPORT.md persists the blob and an `exifHash` MD5 of it. That is sufficient for 
 This is the one open question this checklist cannot resolve from REPORT.md alone. Proposed dispositions:
 
 - **(a)** Lock as Open Question #9 in REPORT.md (Phase-1.1 amendment)
-- **(b)** Defer to v2 milestone planning (`/gsd-new-milestone`) where Step 0 becomes its own phase and the parsed-columns decision is the lead-off discuss item
+  - **(b)** Defer to v2 milestone planning, where Step 0 becomes its own phase and the parsed-columns decision is the lead-off discuss item
 - **(c)** Owner replies inline with the column set; this checklist's Step 0 is updated and signed off
 
 ---

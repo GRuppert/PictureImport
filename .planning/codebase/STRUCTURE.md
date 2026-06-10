@@ -48,7 +48,7 @@ PictureImport/
 │               ├── DAL/                      # Entity + service-level tests
 │               └── Service/                  # Service tests by sub-package (Backend, ExifUtils, Hash, Rename)
 ├── target/                    # Maven build output (.class, jar-with-dependencies, launch4j exes)
-├── .planning/                 # GSD planning artifacts (this directory)
+├── .planning/                 # Planning artifacts: codebase map, M1 gap report (this directory)
 ├── .idea/, .vscode/           # IDE configs
 └── .git/, .gitignore
 ```
@@ -218,8 +218,8 @@ PictureImport/
 - Committed: No (covered by `.gitignore`).
 
 **`.planning/`:**
-- Purpose: GSD planning artifacts including `.planning/codebase/` (this mapping output).
-- Generated: Yes (by GSD commands).
+- Purpose: planning artifacts including `.planning/codebase/` (this mapping output).
+- Generated: Originally by the GSD planning framework (retired 2026-06-10); maintained manually since.
 - Committed: Yes (project convention).
 
 **`.idea/`, `.vscode/`:**

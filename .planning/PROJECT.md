@@ -25,18 +25,18 @@ A JavaFX desktop application for organizing a personal multi-TB / ~100,000-file 
 - ✓ Standalone CLI tools `hash.exe` and `verify.exe` (launch4j-wrapped `HashToFile`, `VerifyHash`) — existing
 - ✓ Background-task infrastructure with progress binding (`UI/ProgressLeakingTask`, `UI/Progress`, `UI/CurrentTask`) — existing
 
+- ✓ Written gap report auditing the existing codebase against the baseline-backup end-state — M1 (`.planning/M1-gap-report/REPORT.md`, 2026-04-26)
+- ✓ Report identifies present / missing / broken capabilities per goal dimension, with `path:line` citations — M1
+- ✓ Report includes ordered strategy recommendations for closing each gap (27 recommendations across 7 categories) — M1
+- ✓ Classification scheme captured: **Original / Descendent / Invalid-or-ignore / Unknown**, with "Original" = byte-identical to camera and "Invalid-or-ignore" as persisted fault finding — M1
+- ✓ Partial-lineage acceptance captured: Original required, Leaf ideally, middle ancestry may stay undecided — M1
+- ✓ Report stays inside baseline scope — watcher service and file-level self-governance deferred as future-milestone categories (DATA-*/EXEC-*/GOV-*) — M1
+
 ### Active
 
-<!-- Current scope: Milestone 1 = Baseline Backup Gap Analysis. -->
+<!-- Milestone 1 complete (2026-04-26). Next milestone not yet scoped; candidate scope = REPORT.md Strategy section + IMPLEMENTATION-CHECKLIST.md. -->
 
-- [ ] Written gap report auditing the existing codebase against the baseline-backup end-state
-- [ ] Report identifies present / missing / broken capabilities per goal dimension (classification, lineage, dedup, integrity, UI/workflow, data state)
-- [ ] Report includes strategy recommendations for closing each gap (ordered, with rough scope for downstream phases)
-- [ ] Classification scheme captured in the report: **Original / Descendent / Invalid-or-ignore / Unknown**
-- [ ] "Original" definition captured and applied: byte-identical to the file as the camera wrote it
-- [ ] "Invalid-or-ignore" role captured: fault finding (auto from unparseable/stripped metadata; manual from failed edits)
-- [ ] Acceptance of partial lineage captured: it is sufficient to identify the Original and ideally the Leaf; undecided middle ancestry is acceptable
-- [ ] Report stays inside the baseline scope — watcher service and file-level self-governance are noted only as "future, out of scope for this milestone"
+- [ ] Import-orchestrator refactor on branch `claude1` (see `.claude/HANDOFF.md`) — Phase 1 of 5 committed; next: `XmpStore` choke-point for XMP writes, integrity post-condition, idempotent `importFile`
 
 ### Out of Scope
 
@@ -73,29 +73,29 @@ A JavaFX desktop application for organizing a personal multi-TB / ~100,000-file 
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| Original = byte-identical to camera | Strongest provenance guarantee; any re-save, metadata rewrite or recompression breaks it — no ambiguity | — Pending |
-| Milestone 1 deliverable = written gap report (code + strategy, no data scan) | Align plan before touching the library; avoid premature work on 100k files | — Pending |
-| Report breadth = baseline only; watcher and self-governance deferred | Keep the milestone tight; future vision carried forward via Out of Scope notes, not roadmap noise | — Pending |
-| Classification set = Original / Descendent / Invalid-or-ignore / Unknown | "Invalid-or-ignore" is richer than "broken" — persisted fault finding with lineage propagation (per D-17), populated both automatically and manually | — Pending |
-| North star = identify at least the Original per file, ideally the Leaf, with middle-lineage allowed undecided | Partial lineage is good enough if endpoints are known; dedup becomes possible once a verified instance exists on a drive | — Pending |
-| Descendent relationships need human verification, supported by automated comparison (image hash + EXIF diff) | System does heavy lifting, human adjudicates; automation-only would be brittle on divergent backups | — Pending |
+| Original = byte-identical to camera | Strongest provenance guarantee; any re-save, metadata rewrite or recompression breaks it — no ambiguity | ✓ Held — applied throughout M1 REPORT.md |
+| Milestone 1 deliverable = written gap report (code + strategy, no data scan) | Align plan before touching the library; avoid premature work on 100k files | ✓ Held — applied throughout M1 REPORT.md |
+| Report breadth = baseline only; watcher and self-governance deferred | Keep the milestone tight; future vision carried forward via Out of Scope notes, not roadmap noise | ✓ Held — applied throughout M1 REPORT.md |
+| Classification set = Original / Descendent / Invalid-or-ignore / Unknown | "Invalid-or-ignore" is richer than "broken" — persisted fault finding with lineage propagation (per D-17), populated both automatically and manually | ✓ Held — applied throughout M1 REPORT.md |
+| North star = identify at least the Original per file, ideally the Leaf, with middle-lineage allowed undecided | Partial lineage is good enough if endpoints are known; dedup becomes possible once a verified instance exists on a drive | ✓ Held — applied throughout M1 REPORT.md |
+| Descendent relationships need human verification, supported by automated comparison (image hash + EXIF diff) | System does heavy lifting, human adjudicates; automation-only would be brittle on divergent backups | ✓ Held — applied throughout M1 REPORT.md |
 
 ## Evolution
 
-This document evolves at phase transitions and milestone boundaries.
+This document evolves at phase transitions and milestone boundaries. (The GSD framework that originally drove these transitions was retired on 2026-06-10; updates are now manual.)
 
-**After each phase transition** (via `/gsd-transition`):
+**After each phase transition:**
 1. Requirements invalidated? → Move to Out of Scope with reason
 2. Requirements validated? → Move to Validated with phase reference
 3. New requirements emerged? → Add to Active
 4. Decisions to log? → Add to Key Decisions
 5. "What This Is" still accurate? → Update if drifted
 
-**After each milestone** (via `/gsd-complete-milestone`):
+**After each milestone:**
 1. Full review of all sections
 2. Core Value check — still the right priority?
 3. Audit Out of Scope — reasons still valid?
 4. Update Context with current state
 
 ---
-*Last updated: 2026-04-22 after initialization*
+*Last updated: 2026-06-10 — Milestone 1 complete; GSD framework retired, planning docs maintained manually*

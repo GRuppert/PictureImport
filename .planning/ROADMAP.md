@@ -13,7 +13,7 @@ Shape: two phases. Phase 1 scaffolds the report and runs the eight audit dimensi
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
 - [x] **Phase 1: Scaffold & Audit** — Build the report skeleton, lock classification vocabulary, audit all eight code-capability dimensions with source citations
-- [ ] **Phase 2: Synthesise & Strategise** — Write the executive summary and the ordered closure strategy with pitfall cross-references
+- [x] **Phase 2: Synthesise & Strategise** — Write the executive summary and the ordered closure strategy with pitfall cross-references
 
 ## Phase Details
 
@@ -84,3 +84,5 @@ These v2 buckets must be referenced by Phase 2's Strategy section (STR-03 phase-
 ---
 *Roadmap created: 2026-04-22*
 *Phase 1 plans created: 2026-04-24 (11 plans, 2 waves)*
+*Milestone 1 complete: 2026-04-26 — deliverable at `.planning/M1-gap-report/REPORT.md`*
+*GSD planning framework retired 2026-06-10; this file is now a frozen record of M1*
