@@ -21,7 +21,11 @@ public class MediaDirectoryServiceTest {
     public void setup() {
         JPAConnection.setMode(JPAConnection.DBMode.TEST);
         EntityManager entityManager = JPAConnection.getInstance().getEntityManager();
-        entityManager.createNativeQuery("TRUNCATE TABLE testpictureorganizer.media_directory").executeUpdate();
+        // TEST mode is the in-memory H2 unit (default schema): truncate unqualified,
+        // with referential integrity off in case media_file rows reference the directory.
+        entityManager.createNativeQuery("SET REFERENTIAL_INTEGRITY FALSE").executeUpdate();
+        entityManager.createNativeQuery("TRUNCATE TABLE media_directory").executeUpdate();
+        entityManager.createNativeQuery("SET REFERENTIAL_INTEGRITY TRUE").executeUpdate();
         mediaDirectoryService = MediaDirectoryService.getInstance();
     }
 
