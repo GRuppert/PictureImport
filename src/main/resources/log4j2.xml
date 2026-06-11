@@ -19,22 +19,30 @@
         </RollingFile >
     </Appenders>
     <Loggers>
-        <Logger name="org.hibernate.SQL" level="debug" additivity="false">
+        <!-- Scale-prep (REPORT.md scale-prep rule 2): per-statement Hibernate logging
+             produces 100k+ lines on a library-wide scan. Scan runs use INFO; flip back
+             to DEBUG/TRACE via the dev override: -Dlog4j2.configurationFile=log4j2-debug.xml -->
+        <Logger name="org.hibernate.SQL" level="info" additivity="false">
             <AppenderRef ref="STDOUT"/>
         </Logger>
-        <Logger name="org.hibernate.orm.jdbc.bind" level="trace" additivity="false">
+        <Logger name="org.hibernate.orm.jdbc.bind" level="info" additivity="false">
             <AppenderRef ref="STDOUT"/>
         </Logger>
-        <Logger name="org.hibernate.stat" level="trace" additivity="false">
+        <Logger name="org.hibernate.stat" level="info" additivity="false">
             <AppenderRef ref="STDOUT"/>
         </Logger>
-        <Logger name="org.hibernate.SQL_SLOW" level="trace" additivity="false">
+        <Logger name="org.hibernate.SQL_SLOW" level="info" additivity="false">
             <AppenderRef ref="STDOUT"/>
         </Logger>
-        <Logger name="org.hibernate.cache" level="trace" additivity="false">
+        <Logger name="org.hibernate.cache" level="info" additivity="false">
             <AppenderRef ref="STDOUT"/>
         </Logger>
-        <Logger name="com.mchange" level="DEBUG">
+        <!-- Genuine SQL errors must still surface during a scan. -->
+        <Logger name="org.hibernate.engine.jdbc.spi.SqlExceptionHelper" level="warn" additivity="false">
+            <AppenderRef ref="STDOUT"/>
+            <AppenderRef ref="FILE"/>
+        </Logger>
+        <Logger name="com.mchange" level="INFO">
             <AppenderRef ref="STDOUT" />
             <AppenderRef ref="FILE" />
         </Logger>
