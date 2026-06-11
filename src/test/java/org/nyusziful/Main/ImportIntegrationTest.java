@@ -11,6 +11,7 @@ import org.junit.Test;
 import org.nyusziful.pictureorganizer.DAL.DAO.MediaFileVersionDAOImplHib;
 import org.nyusziful.pictureorganizer.DAL.Entity.MediaFileVersion;
 import org.nyusziful.pictureorganizer.DAL.JPAConnection;
+import org.nyusziful.pictureorganizer.Service.DriveService;
 import org.nyusziful.pictureorganizer.Service.ExifUtils.ExifReadWriteET;
 import org.nyusziful.pictureorganizer.Service.ExifUtils.ExifService;
 import org.nyusziful.pictureorganizer.Service.ExifUtils.MetadataChange;
@@ -60,6 +61,9 @@ public class ImportIntegrationTest {
 
         dao = new MediaFileVersionDAOImplHib();
         tempDir = Files.createTempDirectory("importIntegrationTest_");
+        // Persistence resolves the file's Drive by volume serial number — register
+        // the temp dir's drive in the fresh in-memory DB.
+        new DriveService().addLocalDrive(tempDir.toString().substring(0, 1));
     }
 
     @After
@@ -81,7 +85,8 @@ public class ImportIntegrationTest {
         File file = dest.toFile();
 
         ImportService importService = new ImportService();
-        String computedHashBefore = MediaFileHash.getHash(file, /* forceCalc */ true).mediaHash;
+        var pristineDto = MediaFileHash.getHash(file, /* forceCalc */ true);
+        String computedHashBefore = pristineDto.mediaHash;
         assertNotNull("image hash must compute", computedHashBefore);
         assertEquals("image hash should be 32 hex chars", 32, computedHashBefore.length());
 
@@ -89,9 +94,11 @@ public class ImportIntegrationTest {
         assertTrue("importFile must succeed", importService.importFile(file));
 
         // ── 2. DB + in-file image hash agree with the computed value ────────
-        MediaFileVersion row = dao.getMediafileVersionByFileHash(computedHashBefore);
+        // MediaFileVersion.filehash holds the whole-file hash of the pristine file.
+        MediaFileVersion row = dao.getMediafileVersionByFileHash(pristineDto.fullHash);
         assertNotNull("DB row must exist after import", row);
-        assertEquals("DB row hash must match computed", computedHashBefore, row.getFilehash());
+        assertEquals("DB row hash must match the pristine fullHash",
+                pristineDto.fullHash, row.getFilehash());
         assertEquals("in-file porg:ImageHash must match computed",
                 computedHashBefore, JPGHash.readImageHash(file));
 

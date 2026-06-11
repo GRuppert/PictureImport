@@ -7,7 +7,11 @@ import com.adobe.internal.xmp.XMPSchemaRegistry;
 import com.adobe.internal.xmp.options.PropertyOptions;
 import com.adobe.internal.xmp.options.SerializeOptions;
 import org.apache.commons.io.FilenameUtils;
+import org.nyusziful.pictureorganizer.Service.Hash.JPEGMediaFileStruct;
+import org.nyusziful.pictureorganizer.Service.Hash.JPEGSegment;
+import org.nyusziful.pictureorganizer.Service.Hash.JPGHash;
 import org.nyusziful.pictureorganizer.Service.Hash.JpegXmpStore;
+import org.nyusziful.pictureorganizer.Service.Hash.XmpAppSegment;
 
 import java.io.*;
 import java.nio.file.Files;
@@ -100,6 +104,25 @@ public class XmpHistoryWriter {
                 throw new IOException("XMP history append failed for " + file);
             }
         }
+    }
+
+    /**
+     * Counts the {@code xmpMM:History} entries of {@code file} ({@code .xmp} sidecar
+     * or JPG). Returns 0 when the file carries no XMP packet or no History array.
+     */
+    public static int countHistoryEvents(File file) throws IOException, XMPException {
+        String ext = FilenameUtils.getExtension(file.getName()).toLowerCase();
+        XMPMeta meta;
+        if ("xmp".equals(ext)) {
+            meta = readOrCreateSidecarMeta(file);
+        } else {
+            JPEGMediaFileStruct struct = JPGHash.scan(file);
+            JPEGSegment xmpSeg = XmpAppSegment.findXmpApp1(struct);
+            String packet = xmpSeg == null ? null : XmpAppSegment.readPacket(file, xmpSeg);
+            if (packet == null) return 0;
+            meta = XmpAppSegment.parseOrCreate(packet);
+        }
+        return meta.countArrayItems(XMPMM_NS, "History");
     }
 
     // ── XMPMeta read ────────────────────────────────────────────────────────────

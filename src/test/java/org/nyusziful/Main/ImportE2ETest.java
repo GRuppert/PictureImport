@@ -5,6 +5,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.nyusziful.pictureorganizer.DAL.JPAConnection;
+import org.nyusziful.pictureorganizer.Service.DriveService;
 import org.nyusziful.pictureorganizer.Service.ExifUtils.ExifService;
 import org.nyusziful.pictureorganizer.Service.Hash.JPEGMediaFileStruct;
 import org.nyusziful.pictureorganizer.Service.Hash.JPEGSegment;
@@ -51,6 +52,9 @@ public class ImportE2ETest {
         JPAConnection.resetInstance();
         JPAConnection.setMode(JPAConnection.DBMode.TEST);
         tempDir = Files.createTempDirectory("importE2ETest_");
+        // Persistence resolves the file's Drive by volume serial number — register
+        // the temp dir's drive in the fresh in-memory DB.
+        new DriveService().addLocalDrive(tempDir.toString().substring(0, 1));
     }
 
     @After
