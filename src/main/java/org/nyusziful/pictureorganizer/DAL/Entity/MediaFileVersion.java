@@ -1,6 +1,8 @@
 package org.nyusziful.pictureorganizer.DAL.Entity;
 
 import jakarta.persistence.*;
+import org.nyusziful.pictureorganizer.Service.Hash.HashSlots;
+
 import java.sql.Timestamp;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -102,7 +104,19 @@ public class MediaFileVersion extends TrackingEntity {
     public boolean equals(Object o){
         if (this == o) return true;
         if (!(o instanceof MediaFileVersion other)) return false;
-        return getId() == other.getId() || ((getId() == -1 || other.getId() == -1) && (filehash != null && filehash.equals(other.filehash)) && size == other.size);//TODO for broken files this might be not ok
+        // Two persisted entities compare by id alone. Note: the previous
+        // "getId() == other.getId() || ..." form returned true for ANY two
+        // unsaved entities (-1 == -1) regardless of content.
+        if (getId() != -1 && other.getId() != -1) return getId() == other.getId();
+        // Content equality requires a real digest (HashSlots.isContentHash):
+        // broken files carry the EMPTYHASH sentinel, and two distinct broken
+        // files of the same size must not collapse into one version (D-01).
+        // Image.odid / Media.exif_hash are deliberately not consulted here —
+        // equals must not traverse (potentially lazy) relations.
+        // size is a boxed Long: compare by value, not reference.
+        return HashSlots.isContentHash(filehash)
+                && filehash.equals(other.filehash)
+                && Objects.equals(size, other.size);
     }
 
     @Override
