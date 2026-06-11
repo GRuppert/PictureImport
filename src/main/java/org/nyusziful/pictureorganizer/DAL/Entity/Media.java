@@ -35,6 +35,22 @@ public class Media implements Cloneable {
     private String keyword;
     private Integer rating;
     private String title;
+    /**
+     * MD5 of this embedded image's IFD subtree (IFD0+ExifIFD for MAIN, IFD1 for
+     * THMB) — the exifHash slot of the three-hash identity. Lives here (not on
+     * MediaFileVersion) because a file version can contain multiple images, each
+     * with its own metadata. See HashSlots / PARSED-COLUMNS-PROPOSAL.md.
+     */
+    @Column(name = "exif_hash", length = 16)
+    private byte[] exifHash;
+
+    public byte[] getExifHash() {
+        return exifHash;
+    }
+
+    public void setExifHash(byte[] exifHash) {
+        this.exifHash = exifHash;
+    }
 
     public Media() {
     }

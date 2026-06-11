@@ -54,6 +54,31 @@ public class MediaFileVersion extends TrackingEntity {
     @Column(name = "invalid")
     private Boolean invalid;
 
+    // Classification + lineage columns (Step 0, PARSED-COLUMNS-PROPOSAL.md).
+    @Enumerated(EnumType.STRING)
+    @Column(name = "invalid_reason", length = 16)
+    private InvalidReason invalidReason;
+
+    @Column(name = "invalid_note", length = 2048)
+    private String invalidNote;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "parent_evidence", length = 16)
+    private ParentEvidence parentEvidence;
+
+    // Whole-file writer facts of this byte-version (IFD0) — NULL = not extracted.
+    @Column(name = "software", length = 128)
+    private String software;
+
+    @Column(name = "exif_modify_date", length = 40)
+    private String exifModifyDate;
+
+    @Column(name = "exif_digitized_date", length = 40)
+    private String exifDigitizedDate;
+
+    @Column(name = "xmp_history_count")
+    private Integer xmpHistoryCount;
+
     @OneToMany(fetch = FetchType.EAGER, mappedBy = "mediaFileVersion")
     private Set<Media> media;
 
@@ -130,6 +155,62 @@ public class MediaFileVersion extends TrackingEntity {
 
     public Boolean isOriginal() {
         return parent == null;
+    }
+
+    public InvalidReason getInvalidReason() {
+        return invalidReason;
+    }
+
+    public void setInvalidReason(InvalidReason invalidReason) {
+        this.invalidReason = invalidReason;
+    }
+
+    public String getInvalidNote() {
+        return invalidNote;
+    }
+
+    public void setInvalidNote(String invalidNote) {
+        this.invalidNote = invalidNote;
+    }
+
+    public ParentEvidence getParentEvidence() {
+        return parentEvidence;
+    }
+
+    public void setParentEvidence(ParentEvidence parentEvidence) {
+        this.parentEvidence = parentEvidence;
+    }
+
+    public String getSoftware() {
+        return software;
+    }
+
+    public void setSoftware(String software) {
+        this.software = software;
+    }
+
+    public String getExifModifyDate() {
+        return exifModifyDate;
+    }
+
+    public void setExifModifyDate(String exifModifyDate) {
+        this.exifModifyDate = exifModifyDate;
+    }
+
+    public String getExifDigitizedDate() {
+        return exifDigitizedDate;
+    }
+
+    public void setExifDigitizedDate(String exifDigitizedDate) {
+        this.exifDigitizedDate = exifDigitizedDate;
+    }
+
+    public Integer getXmpHistoryCount() {
+        return xmpHistoryCount;
+    }
+
+    public void setXmpHistoryCount(Integer xmpHistoryCount) {
+        this.xmpHistoryCount = xmpHistoryCount;
     }
 
     public ZonedDateTime getDateStored() {

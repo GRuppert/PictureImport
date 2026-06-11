@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.26.xsd">
+
+    <!--
+        V4 — Step 0 schema for the read-only baseline scan (2026-06-11)
+        Design: .planning/M1-gap-report/PARSED-COLUMNS-PROPOSAL.md
+        MySQL-only (dbms="mysql") — H2 tests generate from entity annotations.
+
+        Placement principle:
+          • image            — identity-stable facts (per mediaHash)
+          • media_image      — per embedded image within a version (main/thumbnail)
+          • media_file_version — whole-file writer facts + classification columns
+
+        Also resolves Open Question #2: ODID_UNIQUE reverts to (odid, type).
+        The (odid, type, valid) form existed so superseded rows from historical
+        hash-repair campaigns could coexist with their replacements; no live code
+        writes valid=false anymore. Residue rows must be cleaned before this
+        changeset applies (the precondition halts otherwise).
+    -->
+
+    <!-- ── image: unique key back to (odid, type) ─────────────────────────── -->
+    <changeSet id="v4-image-odid-unique-drop-valid" author="auto" dbms="mysql">
+        <preConditions onFail="HALT" onFailMessage="image has (odid,type) duplicates — repair-campaign residue (valid=false rows) must be cleaned up before tightening ODID_UNIQUE. Find them with: SELECT odid, type, COUNT(*) FROM image GROUP BY odid, type HAVING COUNT(*) &gt; 1;">
+            <sqlCheck expectedResult="0">
+                SELECT COUNT(*) FROM (
+                    SELECT 1 FROM image GROUP BY odid, type HAVING COUNT(*) > 1
+                ) d
+            </sqlCheck>
+        </preConditions>
+        <comment>One Image row per picture identity — valid removed from the unique key (Open Question #2, Option A)</comment>
+        <sql>
+ALTER TABLE `image`
+  DROP INDEX `ODID_UNIQUE`,
+  ADD UNIQUE KEY `ODID_UNIQUE` (`odid`,`type`);
+        </sql>
+        <rollback>
+ALTER TABLE `image`
+  DROP INDEX `ODID_UNIQUE`,
+  ADD UNIQUE KEY `ODID_UNIQUE` (`odid`,`type`,`valid`);
+        </rollback>
+    </changeSet>
+
+    <!-- ── image: identity-stable parsed columns ─────────────────────────── -->
+    <changeSet id="v4-image-parsed-columns" author="auto" dbms="mysql">
+        <comment>camera_serial (per-device trust tiers + camera inventory) and pixel dimensions (export/resize chain queries). NULL = not extracted.</comment>
+        <sql>
+ALTER TABLE `image`
+  ADD COLUMN `camera_serial` varchar(64) DEFAULT NULL AFTER `camera_model`,
+  ADD COLUMN `pixel_width` int DEFAULT NULL AFTER `camera_serial`,
+  ADD COLUMN `pixel_height` int DEFAULT NULL AFTER `pixel_width`;
+        </sql>
+        <rollback>
+ALTER TABLE `image`
+  DROP COLUMN `camera_serial`,
+  DROP COLUMN `pixel_width`,
+  DROP COLUMN `pixel_height`;
+        </rollback>
+    </changeSet>
+
+    <!-- ── media_image: per-embedded-image metadata hash ──────────────────── -->
+    <changeSet id="v4-media-image-exif-hash" author="auto" dbms="mysql">
+        <comment>exif_hash — MD5 of this image's IFD subtree (IFD0+ExifIFD for MAIN, IFD1 for THMB). The third hash slot (HashSlots / D-01), per embedded image.</comment>
+        <sql>
+ALTER TABLE `media_image`
+  ADD COLUMN `exif_hash` varbinary(16) DEFAULT NULL;
+        </sql>
+        <rollback>ALTER TABLE `media_image` DROP COLUMN `exif_hash`;</rollback>
+    </changeSet>
+
+    <!-- ── media_file_version: whole-file writer facts ────────────────────── -->
+    <changeSet id="v4-media-file-version-writer-facts" author="auto" dbms="mysql">
+        <comment>EXIF writer facts of this byte-version (IFD0): software (the Original/Descendent signal), modify/digitized dates, xmpMM:History entry count.</comment>
+        <sql>
+ALTER TABLE `media_file_version`
+  ADD COLUMN `software` varchar(128) DEFAULT NULL,
+  ADD COLUMN `exif_modify_date` varchar(40) DEFAULT NULL,
+  ADD COLUMN `exif_digitized_date` varchar(40) DEFAULT NULL,
+  ADD COLUMN `xmp_history_count` int DEFAULT NULL;
+        </sql>
+        <rollback>
+ALTER TABLE `media_file_version`
+  DROP COLUMN `software`,
+  DROP COLUMN `exif_modify_date`,
+  DROP COLUMN `exif_digitized_date`,
+  DROP COLUMN `xmp_history_count`;
+        </rollback>
+    </changeSet>
+
+    <!-- ── media_file_version: classification + lineage columns ──────────── -->
+    <changeSet id="v4-media-file-version-classification" author="auto" dbms="mysql">
+        <comment>invalid_reason/invalid_note (persisted fault finding, D-18) and parent_evidence (lineage evidence kind). VARCHAR instead of MySQL ENUM so hbm2ddl=validate matches the @Enumerated(STRING) entity mapping.</comment>
+        <sql>
+ALTER TABLE `media_file_version`
+  ADD COLUMN `invalid_reason` varchar(16) DEFAULT NULL,
+  ADD COLUMN `invalid_note` varchar(2048) DEFAULT NULL,
+  ADD COLUMN `parent_evidence` varchar(16) DEFAULT NULL;
+        </sql>
+        <rollback>
+ALTER TABLE `media_file_version`
+  DROP COLUMN `invalid_reason`,
+  DROP COLUMN `invalid_note`,
+  DROP COLUMN `parent_evidence`;
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

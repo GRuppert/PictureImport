@@ -56,6 +56,37 @@ public class Image extends TrackingEntity implements Serializable {
     private String camera_make;
     @Column(name = "camera_model")
     private String camera_model;
+    // Identity-stable parsed-EXIF columns (PARSED-COLUMNS-PROPOSAL.md) — NULL = not extracted.
+    @Column(name = "camera_serial", length = 64)
+    private String cameraSerial;
+    @Column(name = "pixel_width")
+    private Integer pixelWidth;
+    @Column(name = "pixel_height")
+    private Integer pixelHeight;
+
+    public String getCameraSerial() {
+        return cameraSerial;
+    }
+
+    public void setCameraSerial(String cameraSerial) {
+        this.cameraSerial = cameraSerial;
+    }
+
+    public Integer getPixelWidth() {
+        return pixelWidth;
+    }
+
+    public void setPixelWidth(Integer pixelWidth) {
+        this.pixelWidth = pixelWidth;
+    }
+
+    public Integer getPixelHeight() {
+        return pixelHeight;
+    }
+
+    public void setPixelHeight(Integer pixelHeight) {
+        this.pixelHeight = pixelHeight;
+    }
 
     @Column(name = "orig_exif")
     private byte[] exif;
