@@ -19,7 +19,7 @@ public class ImageDAOImplHib extends CRUDDAOImpHib<Image> implements ImageDAO {
 
     @Override
     public Image getImageByHash(ImageDTO image, boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<Image> results = new ArrayList<>();
         try{//LEFT JOIN FETCH i.mediaFiles
@@ -48,7 +48,7 @@ public class ImageDAOImplHib extends CRUDDAOImpHib<Image> implements ImageDAO {
     }
 
     public List<Image> getInvalid() {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<Image> results = new ArrayList<>();
         try{//LEFT JOIN FETCH i.mediaFiles
@@ -68,7 +68,7 @@ public class ImageDAOImplHib extends CRUDDAOImpHib<Image> implements ImageDAO {
     }
 
     public List<Image> getJPGUpdate() {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<Image> results = new ArrayList<>();
         try{//LEFT JOIN FETCH i.mediaFiles
@@ -88,7 +88,7 @@ public class ImageDAOImplHib extends CRUDDAOImpHib<Image> implements ImageDAO {
     }
 
     public void merge(Image root, Image toMerge)   {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         try{
             String sqlScript = "UPDATE media_file SET image_id = " + root.getId() + " WHERE image_id = " + toMerge.getId() + ";";

@@ -13,12 +13,18 @@ import java.util.List;
 
 public class CRUDDAOImpHib<T> implements CRUDDAO<T> {
     private Class<T> entityBeanType;
-    protected JPAConnection jpaConnection;
 //           = Persistence.createEntityManagerFactory(PERSISTENCE_UNIT_NAME)    protected HibConnection hibConnection;
 
     public CRUDDAOImpHib() {
         this.entityBeanType = ((Class<T>) ((ParameterizedType) getClass().getGenericSuperclass()).getActualTypeArguments()[0]);
-        jpaConnection = JPAConnection.getInstance();
+    }
+
+    /**
+     * Resolved on every call (never captured): long-lived DAO/service singletons must
+     * follow a {@code JPAConnection.resetInstance()} instead of holding a closed factory.
+     */
+    protected JPAConnection jpaConnection() {
+        return JPAConnection.getInstance();
     }
 
     @Override
@@ -28,7 +34,7 @@ public class CRUDDAOImpHib<T> implements CRUDDAO<T> {
 
     @Override
     public List<T> getAll(boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<T> result = null;
         try{
@@ -59,7 +65,7 @@ public class CRUDDAOImpHib<T> implements CRUDDAO<T> {
 
     @Override
     public T getById(final int id, boolean batch){
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         T result = null;
         try{
@@ -85,7 +91,7 @@ public class CRUDDAOImpHib<T> implements CRUDDAO<T> {
     }
     @Override
     public List<T> getByIds(Collection<Integer> ids, boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<T> result = null;
         try{
@@ -118,7 +124,7 @@ public class CRUDDAOImpHib<T> implements CRUDDAO<T> {
     }
 
     public void persist(final T item, boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         try{
             entityManager.persist(item);
@@ -144,7 +150,7 @@ public class CRUDDAOImpHib<T> implements CRUDDAO<T> {
 
     @Override
     public T merge(final T item, boolean batch)   {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         T result = null;
         try{
@@ -188,7 +194,7 @@ public class CRUDDAOImpHib<T> implements CRUDDAO<T> {
 
     @Override
     public void delete(final T item, boolean batch){
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         try{
             entityManager.remove(entityManager.contains(item) ? item : entityManager.merge(item));
@@ -210,14 +216,14 @@ public class CRUDDAOImpHib<T> implements CRUDDAO<T> {
 
     @Override
     public void close() {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         entityManager.getTransaction().commit();
         entityManager.close();
     }
 
     @Override
     public void flush() {
-        jpaConnection.getEntityManager().flush();
+        jpaConnection().getEntityManager().flush();
     }
 
 }

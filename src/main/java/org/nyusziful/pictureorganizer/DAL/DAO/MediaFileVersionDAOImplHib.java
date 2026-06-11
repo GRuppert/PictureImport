@@ -19,7 +19,7 @@ public class MediaFileVersionDAOImplHib extends CRUDDAOImpHib<MediaFileVersion> 
     }
     @Override
     public MediaFileVersion getMediafileVersionByFileHash(String filehash, boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<MediaFileVersion> results;
         try{//LEFT JOIN FETCH i.mediaFiles
@@ -51,7 +51,7 @@ public class MediaFileVersionDAOImplHib extends CRUDDAOImpHib<MediaFileVersion> 
     }
     @Override
     public List<MediaFileVersion> getMediafileVersionsByMediaFile(MediaFile mediaFile, boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<MediaFileVersion> results;
         try{//LEFT JOIN FETCH i.mediaFiles
@@ -84,7 +84,7 @@ public class MediaFileVersionDAOImplHib extends CRUDDAOImpHib<MediaFileVersion> 
     }
     @Override
     public List<MediaFileVersion> getMediafileVersionsByParent(MediaFileVersion mediaFileVersion, boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<MediaFileVersion> results;
         try{

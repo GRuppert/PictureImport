@@ -19,7 +19,7 @@ public class MediaFileDAOImplHib extends CRUDDAOImpHib<MediaFile> implements Med
     }
     @Override
     public List<MediaFile> getMediaFileByMediaDirectory(MediaDirectory mediaDirectory, boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<MediaFile> results;
         try{
@@ -49,7 +49,7 @@ public class MediaFileDAOImplHib extends CRUDDAOImpHib<MediaFile> implements Med
 
     @Override
     public MediaFile getMediafileByImage(String hash, String type, Integer shotnumber, boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<Integer> results;
         try{

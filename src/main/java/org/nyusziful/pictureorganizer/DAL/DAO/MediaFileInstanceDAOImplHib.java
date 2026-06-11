@@ -21,7 +21,7 @@ public class MediaFileInstanceDAOImplHib extends CRUDDAOImpHib<MediaFileInstance
 
     @Override
     public List<MediaFileInstance> getByDriveId(int id, boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<MediaFileInstance> results = new ArrayList<>();
         try{
@@ -58,7 +58,7 @@ public class MediaFileInstanceDAOImplHib extends CRUDDAOImpHib<MediaFileInstance
     @Override
     public MediaFileInstance getByFile(Drive drive, Path path, boolean batch) {
         if (path == null || drive == null) return null;
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<MediaFileInstance> results;
         try{
@@ -95,7 +95,7 @@ public class MediaFileInstanceDAOImplHib extends CRUDDAOImpHib<MediaFileInstance
     @Override
     public List<MediaFileInstance> getByMediaFile(MediaFile mediaFile, boolean batch) {
         if (mediaFile == null) return null;
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<MediaFileInstance> results;
         try{
@@ -130,7 +130,7 @@ public class MediaFileInstanceDAOImplHib extends CRUDDAOImpHib<MediaFileInstance
     @Override
     public List<MediaFileInstance> getByPath(Drive drive, Path path, boolean recursive, boolean batch) {
         long start = System.nanoTime();
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         long entity = System.nanoTime();
         EntityTransaction transaction = entityManager.getTransaction();
         long trans = System.nanoTime();
@@ -182,7 +182,7 @@ public class MediaFileInstanceDAOImplHib extends CRUDDAOImpHib<MediaFileInstance
 
     @Override
     public List<MediaFileInstance> getMediaFilesFromPathOfImage(Image image, Drive drive, Path target, boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<MediaFileInstance> results;
         try{
@@ -212,7 +212,7 @@ public class MediaFileInstanceDAOImplHib extends CRUDDAOImpHib<MediaFileInstance
     }
     @Override
     public List<MediaFileInstance> getByVersion(MediaFileVersion mediaFileVersion, boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<MediaFileInstance> results;
         try{
@@ -236,7 +236,7 @@ public class MediaFileInstanceDAOImplHib extends CRUDDAOImpHib<MediaFileInstance
     }
 /*
     public List<String> getByHash(String hash, int driveId) {
-        Session session = jpaConnection.getEntityManager();
+        Session session = jpaConnection().getEntityManager();
         Transaction tx = session.getTransaction();
         List<String> list = null;
         try {

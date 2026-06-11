@@ -19,7 +19,7 @@ public class FolderDAOImplHib extends CRUDDAOImpHib<Folder> implements FolderDAO
 
     @Override
     public Folder getFolderByPath(Drive drive, Path path, boolean batch) {
-        EntityManager entityManager = jpaConnection.getEntityManager();
+        EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<Folder> results = new ArrayList<>();
         try{

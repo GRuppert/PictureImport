@@ -64,8 +64,8 @@ public class ExifReadWriteIMR {
 
     public static Meta readFileMeta(File file, ZoneId defaultTZ) {
         String name = file.getName();
-        try {
-            return readFileMeta(new FileInputStream(file), name, defaultTZ);
+        try (FileInputStream inputStream = new FileInputStream(file)) {
+            return readFileMeta(inputStream, name, defaultTZ);
         } catch (IOException ex) {
             Meta meta = new Meta();
             return meta;

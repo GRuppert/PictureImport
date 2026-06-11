@@ -443,7 +443,7 @@ public class MediaFileInstanceService {
                 }
                 times.add(System.nanoTime());
             }
-            if (original && !mediaFileInstance.getMediaFileVersion().equals(mediaFileInstance.getMediaFileVersion().getMediaFile().getOriginalVersion())) {
+            if (Boolean.TRUE.equals(original) && !mediaFileInstance.getMediaFileVersion().equals(mediaFileInstance.getMediaFileVersion().getMediaFile().getOriginalVersion())) {
                     mediaFileInstance.getMediaFileVersion().getMediaFile().setOriginalVersion(mediaFileInstance.getMediaFileVersion());
                     whatToSave.add("mediaFile");
             }
