@@ -28,7 +28,11 @@ public class MediaFileVersion extends TrackingEntity {
     @Column(name = "commit")
     private String commit;
 
-    @ManyToOne(fetch = FetchType.EAGER)
+    // LAZY (scale-prep rule 1): EAGER loaded the whole ancestor chain on every
+    // version load. isOriginal() stays detach-safe (null FK -> null field;
+    // non-null FK -> uninitialised proxy), but traversing parent beyond getId()
+    // needs an open session or a JOIN FETCH.
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name="parent_id", referencedColumnName="id", nullable=true)
     private MediaFileVersion parent;
 
@@ -79,7 +83,11 @@ public class MediaFileVersion extends TrackingEntity {
     @Column(name = "xmp_history_count")
     private Integer xmpHistoryCount;
 
-    @OneToMany(fetch = FetchType.EAGER, mappedBy = "mediaFileVersion")
+    // LAZY (scale-prep rule 1): EAGER cost one extra select per version load —
+    // the dominant N+1 of a library-wide scan. Feeder queries (getByPath,
+    // getByFile, getByIds, getMediafileVersionByFileHash) JOIN FETCH this
+    // collection for consumers that read it after the session closed.
+    @OneToMany(fetch = FetchType.LAZY, mappedBy = "mediaFileVersion")
     private Set<Media> media;
 
     @Transient

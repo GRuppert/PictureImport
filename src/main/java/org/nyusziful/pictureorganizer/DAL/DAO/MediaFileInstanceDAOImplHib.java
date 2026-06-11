@@ -62,7 +62,7 @@ public class MediaFileInstanceDAOImplHib extends CRUDDAOImpHib<MediaFileInstance
         EntityTransaction transaction = entityManager.getTransaction();
         List<MediaFileInstance> results;
         try{
-            TypedQuery<MediaFileInstance> typedQuery = entityManager.createQuery("SELECT i from MediaFileInstance i WHERE i.folder.drive.id=:driveId and i.folder.path =:path and i.filename =:filename", MediaFileInstance.class);
+            TypedQuery<MediaFileInstance> typedQuery = entityManager.createQuery("SELECT DISTINCT i from MediaFileInstance i LEFT JOIN FETCH i.mediaFileVersion mfv LEFT JOIN FETCH mfv.media WHERE i.folder.drive.id=:driveId and i.folder.path =:path and i.filename =:filename", MediaFileInstance.class);
             typedQuery.setParameter("driveId", drive.getId());
             typedQuery.setParameter("path", FolderService.winToDataPath(path.getParent()));
             typedQuery.setParameter("filename", path.getFileName().toString());
@@ -85,6 +85,37 @@ public class MediaFileInstanceDAOImplHib extends CRUDDAOImpHib<MediaFileInstance
             return results.get(0);
         else
             return null;
+    }
+
+    /**
+     * Overrides the generic criteria version so the lazily-mapped
+     * {@code mediaFileVersion.media} collection is fetched — consumers
+     * (e.g. the version assertions over scanned folders) read it after the
+     * session is closed.
+     */
+    @Override
+    public List<MediaFileInstance> getByIds(java.util.Collection<Integer> ids, boolean batch) {
+        EntityManager entityManager = jpaConnection().getEntityManager();
+        EntityTransaction transaction = entityManager.getTransaction();
+        List<MediaFileInstance> results = new ArrayList<>();
+        try{
+            TypedQuery<MediaFileInstance> typedQuery = entityManager.createQuery("SELECT DISTINCT i from MediaFileInstance i LEFT JOIN FETCH i.mediaFileVersion mfv LEFT JOIN FETCH mfv.media WHERE i.id IN :ids", MediaFileInstance.class);
+            typedQuery.setParameter("ids", ids);
+            results = typedQuery.getResultList();
+            if (!batch) transaction.commit();
+        }catch(RuntimeException e){
+            try{
+                transaction.rollback();
+            }catch(RuntimeException rbe){
+//                log.error("Couldn’t roll back transaction", rbe);
+            }
+            throw e;
+        }finally{
+            if(entityManager!=null && !batch){
+                entityManager.close();
+            }
+        }
+        return results;
     }
 
     @Override
@@ -139,7 +170,7 @@ public class MediaFileInstanceDAOImplHib extends CRUDDAOImpHib<MediaFileInstance
         long commit = query;
         long close = query;
         try{
-            TypedQuery<MediaFileInstance> typedQuery = entityManager.createQuery("SELECT mfi from MediaFileInstance mfi LEFT JOIN FETCH mfi.mediaFileVersion mfv LEFT JOIN FETCH mfi.mediaFileVersion.mediaFile mf WHERE mfi.folder.drive.id=:driveId and mfi.folder.path=:path", MediaFileInstance.class);
+            TypedQuery<MediaFileInstance> typedQuery = entityManager.createQuery("SELECT DISTINCT mfi from MediaFileInstance mfi LEFT JOIN FETCH mfi.mediaFileVersion mfv LEFT JOIN FETCH mfi.mediaFileVersion.mediaFile mf LEFT JOIN FETCH mfv.media WHERE mfi.folder.drive.id=:driveId and mfi.folder.path=:path", MediaFileInstance.class);
             typedQuery.setParameter("driveId", drive.getId());
             typedQuery.setParameter("path", FolderService.winToDataPath(path) + (recursive ? "%" : ""));
             results = typedQuery.getResultList();

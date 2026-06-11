@@ -23,7 +23,7 @@ public class MediaFileVersionDAOImplHib extends CRUDDAOImpHib<MediaFileVersion> 
         EntityTransaction transaction = entityManager.getTransaction();
         List<MediaFileVersion> results;
         try{//LEFT JOIN FETCH i.mediaFiles
-            TypedQuery<MediaFileVersion> typedQuery = entityManager.createQuery("SELECT mfv from MediaFileVersion mfv WHERE mfv.filehash=:hash", MediaFileVersion.class);
+            TypedQuery<MediaFileVersion> typedQuery = entityManager.createQuery("SELECT DISTINCT mfv from MediaFileVersion mfv LEFT JOIN FETCH mfv.media WHERE mfv.filehash=:hash", MediaFileVersion.class);
             typedQuery.setParameter("hash", filehash);
             results = typedQuery.getResultList();
             if (!batch) transaction.commit();
@@ -55,7 +55,7 @@ public class MediaFileVersionDAOImplHib extends CRUDDAOImpHib<MediaFileVersion> 
         EntityTransaction transaction = entityManager.getTransaction();
         List<MediaFileVersion> results;
         try{//LEFT JOIN FETCH i.mediaFiles
-            TypedQuery<MediaFileVersion> typedQuery = entityManager.createQuery("SELECT mfv from MediaFileVersion mfv WHERE mfv.mediaFile=:mediaFile", MediaFileVersion.class);
+            TypedQuery<MediaFileVersion> typedQuery = entityManager.createQuery("SELECT DISTINCT mfv from MediaFileVersion mfv LEFT JOIN FETCH mfv.media WHERE mfv.mediaFile=:mediaFile", MediaFileVersion.class);
             typedQuery.setParameter("mediaFile", mediaFile);
             results = typedQuery.getResultList();
             if (!batch) transaction.commit();
