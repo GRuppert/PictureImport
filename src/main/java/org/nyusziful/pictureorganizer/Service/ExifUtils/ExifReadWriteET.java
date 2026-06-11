@@ -152,6 +152,9 @@ public class ExifReadWriteET {
     }
 
     public static void updateExif(List<String> valuePairs, File directory) {
+        // Writer freeze (D-15): the external ExifTool -overwrite_original shell
+        // mutates image bytes — gate before forking the process.
+        org.nyusziful.pictureorganizer.Service.ClassificationLock.assertWritesAllowed("ExifTool updateExif", directory);
         valuePairs.add(0, "-overwrite_original");
         valuePairs.add(0, "exiftool");
         exifTool(valuePairs, directory);

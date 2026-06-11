@@ -31,6 +31,8 @@ public class StaticTools {
      * @returns true if no Exception was raised
      */
     public static boolean copyAndBackup(File source, File dest, File backup) {
+        // Writer freeze (D-15): writes a copy and a backup file into the library.
+        org.nyusziful.pictureorganizer.Service.ClassificationLock.assertWritesAllowed("copyAndBackup", dest);
         FileInputStream input = null;
         FileOutputStream output = null;
         FileOutputStream outputII = null;

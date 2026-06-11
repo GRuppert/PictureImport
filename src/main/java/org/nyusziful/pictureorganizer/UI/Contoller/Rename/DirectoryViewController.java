@@ -137,6 +137,9 @@ public class DirectoryViewController implements Initializable {
             }
         } else {
             final Folder folder = folderService.getFolder(selectedItem.getDirectory().toPath());
+            // Writer freeze (D-15): renames a library folder on disk.
+            org.nyusziful.pictureorganizer.Service.ClassificationLock.assertWritesAllowed(
+                    "rename directory", folder.getJavaPath());
             try {
                 Files.move(folder.getJavaPath(), newFolder.toPath());
                 folder.updatePath(newFolder.toPath());

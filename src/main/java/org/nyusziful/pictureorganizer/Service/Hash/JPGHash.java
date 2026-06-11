@@ -113,6 +113,8 @@ public class JPGHash implements Hasher {
     }
 
     public static boolean addBackupExif(File file, JPEGMediaFileStruct fileStruct, boolean orig) {
+        // Writer freeze (D-15): rewrites the JPEG + moves the original to .bak.
+        org.nyusziful.pictureorganizer.Service.ClassificationLock.assertWritesAllowed("addBackupExif", file);
         boolean result = true;
         if (!fileStruct.isBackup()) {
             result = false;

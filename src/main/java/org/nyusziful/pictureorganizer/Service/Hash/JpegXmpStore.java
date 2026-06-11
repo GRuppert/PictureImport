@@ -44,6 +44,8 @@ public final class JpegXmpStore implements XmpStore {
 
     @Override
     public boolean update(File file, XmpMutation mutation) {
+        // Writer freeze (D-15): the one choke-point for all XMP mutations.
+        org.nyusziful.pictureorganizer.Service.ClassificationLock.assertWritesAllowed("XmpStore.update", file);
         try {
             JPEGMediaFileStruct struct = JPGHash.scan(file);
             JPEGSegment xmpSeg = XmpAppSegment.findXmpApp1(struct);

@@ -122,6 +122,10 @@ public final class BaselineScan {
 
         MediaFileInstanceService service = MediaFileInstanceService.getInstance();
 
+        // Writer freeze (D-15): the baseline scan is non-mutating by construction —
+        // any writer-freeze-set member invoked while the lock is held throws.
+        org.nyusziful.pictureorganizer.Service.ClassificationLock.acquire("BaselineScan");
+        try {
         if (samplePercent != null) {
             // ── sample mode: every Nth file across the sorted inventory ────────
             mode = "sample-" + samplePercent;
@@ -172,6 +176,9 @@ public final class BaselineScan {
                 }
             }
             processed = planned;
+        }
+        } finally {
+            org.nyusziful.pictureorganizer.Service.ClassificationLock.release();
         }
 
         // ── telemetry + extrapolation ───────────────────────────────────────

@@ -328,6 +328,9 @@ public class StaticTools {
 
     //remove 5/41MP Nokia "duplicates"
     private static void removeFiles(File file) {
+        // Writer freeze (D-15): deletes library JPGs next to their __highres siblings.
+        org.nyusziful.pictureorganizer.Service.ClassificationLock.assertWritesAllowed(
+                "remove highres duplicates", file);
         File[] directories = file.listFiles((File dir, String name) -> dir.isDirectory());
         if (directories != null) {
             for (File dir1 : directories) {

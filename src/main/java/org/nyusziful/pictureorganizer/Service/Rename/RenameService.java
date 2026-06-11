@@ -59,6 +59,8 @@ public class RenameService {
 
 
     public static boolean write(Path path, Path newPath, TableViewMediaFileInstance.WriteMethod writeMethod, boolean overwrite) {
+        // Writer freeze (D-15): moves/copies the main file plus .xmp/.bak sidecars.
+        org.nyusziful.pictureorganizer.Service.ClassificationLock.assertWritesAllowed("RenameService.write", path);
         if (Files.exists(newPath) && !overwrite) return false;
         try {
             if (!path.toString().toLowerCase().endsWith(newPath.toString().toLowerCase().substring(newPath.toString().length()-4))) return false;

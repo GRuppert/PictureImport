@@ -508,6 +508,8 @@ public class MediaFileInstanceService {
     }
 
     public boolean renameMediaFileInstance(MediaFileInstance mediaFileInstance, Path newPath, TableViewMediaFileInstance.WriteMethod writeMethod, boolean overwrite) {
+        // Writer freeze (D-15): wraps RenameService.write and may create an .xmp sidecar.
+        ClassificationLock.assertWritesAllowed("renameMediaFileInstance", mediaFileInstance.getFilePath());
         final boolean rename = RenameService.write(mediaFileInstance.getFilePath(), newPath, writeMethod, overwrite);
         if (overwrite || rename) {
             Folder folder = folderService.getFolder(newPath.getParent());
