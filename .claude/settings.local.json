@@ -23,7 +23,7 @@
       "Bash(cut *)",
       "Bash(curl *)",
       "Bash(wget *)",
-      "Bash(node *)"
+      "Bash(xxd *)"
     ],
     "deny": [
       "Bash(git push *)"
