@@ -387,6 +387,12 @@ public class MediaFileInstanceService {
             dateMod.setNanos(0);
             ArrayList<Long> times = new ArrayList<>();
             final long fileSize = attrs.size();
+            // PRESERVATION RULE (ADR-001 / REPORT.md scale-prep rule 5): this
+            // (drive,path) + size + mtime short-circuit IS the scan's resumability
+            // mechanism. Do NOT replace it with a checkpoint file or an
+            // "already scanned this folder, skip it" shortcut — new/changed files
+            // surface via the size+mtime delta on every walk; untouched files are
+            // a fast skip. A folder-level shortcut silently drops new-file detection.
             if (       force
                     || newInstance
                     || mediaFileInstance.getMediaFileVersion().getSize() != fileSize
