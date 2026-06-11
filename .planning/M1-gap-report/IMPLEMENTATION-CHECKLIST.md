@@ -22,19 +22,20 @@ The schema and locks Step 1 depends on. Splitting this out so Step 1 doesn't hav
 
 ### Schema migrations — must all apply before Step 1
 
-- [ ] `exifHash BINARY(16)` on `MediaFileVersion` *(M — REPORT.md `### hashing` rec 1)*
+- [ ] `exif_hash BINARY(16)` on `Media` — one per (version, image) link, hashing that image's IFD subtree; placement decided in PARSED-COLUMNS-PROPOSAL.md *(M — REPORT.md `### hashing` rec 1, refined)*
 - [ ] `invalid_reason` ENUM (`stripped` / `damaged` / `truncated` / `manual` / `other`) on `MediaFileVersion` + backfill *(M — REPORT.md `### classification` rec 1)*
 - [ ] `invalid_note` TEXT on `MediaFileVersion` *(S, bundled — REPORT.md `### classification` rec 2)*
 - [ ] `parent_evidence` ENUM (`visual` / `hash` / `pHash` / `manual` / `other`) on `MediaFileVersion` *(part of REPORT.md `### lineage` rec 1)*
 - [ ] **DECISION — Resolve Open Question #2.** `(odid, type)` vs `(odid, type, valid)` drift on `Image`. Default = Option A (drop `valid` from the DB unique key to align with `Image.java:14-17`). *(S — owner decision required, REPORT.md `### classification` rec 3)*
-- [ ] **NEW DECISION — parsed EXIF columns.** REPORT.md persists only the `Image.orig_exif` blob + an `exifHash` MD5 of it; the per-device trust tier (CLS-02) and the comparison UI both need parsed fields queryable. Without this, Step 2 auto-classification re-parses 100k blobs and Step 3's comparison UI is slow. **Proposed minimum field set** to materialise as columns (location: extend `Image`, or new `ImageMetadata` table):
-  - capture timestamps: `DateTimeOriginal`, `DateTimeDigitized`, `ModifyDate`
-  - device id: `Make`, `Model`, `Software`, `SerialNumber` *(drives CLS-02 trust tiers and DATA-02 inventory in-line)*
-  - geometry: width / height / orientation
-  - GPS lat/lon (when present)
-  - edit signal: `Software` value + presence of XMP `History` tag *(strong Descendent signal)*
-
-  *(M — new migration + entity work; this gap was surfaced post-REPORT.md by the owner's execution-shaped framing. Capture as Open Question #9 in REPORT.md or supersede with a Phase-1.1 amendment.)*
+- [x] **DECIDED (2026-06-11) — parsed EXIF columns.** Column set locked in
+  **`PARSED-COLUMNS-PROPOSAL.md`** (this directory): `Image` gains
+  `camera_serial` + `pixel_width`/`pixel_height`; `Media` gains `exif_hash`
+  (per embedded image — main + thumbnail each get their own, owner decision);
+  `MediaFileVersion` gains `software`, `exif_modify_date`,
+  `exif_digitized_date`, `xmp_history_count` (whole-file writer facts) plus the
+  already-locked `invalid_reason`/`invalid_note`/`parent_evidence`. Everything
+  else stays in the `orig_exif` blob. *(M — one liquibase changeset + entity
+  fields + Meta/IMR extraction extension.)*
 
 ### Equality + slot contract — REPORT.md `### hashing` (recs 2, 4)
 
@@ -59,7 +60,7 @@ When this finishes, the DB holds every signal Steps 2 and 3 will ever need. **No
 
 - [ ] `fullHash` → `MediaFileVersion.filehash` *(already wired at `MediaFileInstanceService.java:428`)*
 - [ ] `mediaHash` → `Image.odid` *(already wired)*
-- [ ] `exifHash` → `MediaFileVersion.exifHash` on import path (compute `md5(orig_exif_bytes)` while blob is in memory) *(S — depends on Step 0 column)*
+- [ ] `exif_hash` → `Media.exif_hash` on the scan path (per-image IFD subtree, computed while bytes are in memory) *(S — depends on Step 0 column; placement per PARSED-COLUMNS-PROPOSAL.md)*
 
 ### EXIF extraction — depends on parsed-columns decision (Step 0)
 
@@ -145,17 +146,19 @@ Reads from Step 0 / Step 1 columns; never re-touches files.
 
 ---
 
-## Critical design question (must resolve before Step 1 is locked)
+## Critical design question — RESOLVED (2026-06-11)
 
 **Which parsed EXIF fields get materialised as queryable columns vs left inside the `Image.orig_exif` blob?**
 
-REPORT.md persists the blob and an `exifHash` MD5 of it. That is sufficient for *identity* (the blob round-trips) but not sufficient for *query without I/O* — which is the foundational constraint for Steps 2 and 3 in this checklist. The proposed minimum field set is in **Step 0 → Schema migrations → NEW DECISION**.
-
-This is the one open question this checklist cannot resolve from REPORT.md alone. Proposed dispositions:
-
-- **(a)** Lock as Open Question #9 in REPORT.md (Phase-1.1 amendment)
-  - **(b)** Defer to v2 milestone planning, where Step 0 becomes its own phase and the parsed-columns decision is the lead-off discuss item
-- **(c)** Owner replies inline with the column set; this checklist's Step 0 is updated and signed off
+Resolved via disposition **(c)**: the owner signed off the column set in
+**`PARSED-COLUMNS-PROPOSAL.md`** (this directory). Key owner refinement over the
+original sketch: `exif_hash` lives on **`Media`**, not `MediaFileVersion` — a
+file version can contain multiple images (main + thumbnail), and `Media` is the
+per-(version, image) entity, so each embedded image gets its own metadata hash.
+Whole-file writer facts (`software`, EXIF modify/digitized dates,
+`xmp_history_count`) live on `MediaFileVersion`; identity-stable facts
+(`camera_serial`, pixel dimensions) on `Image`. Step 0's schema-migration list
+above reflects the decision.
 
 ---
 
