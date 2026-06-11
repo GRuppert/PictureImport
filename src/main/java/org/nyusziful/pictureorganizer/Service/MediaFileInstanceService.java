@@ -316,6 +316,10 @@ public class MediaFileInstanceService {
         Folder folder = folderService.getFolder(path);
         long getFiles = System.nanoTime();
         List<MediaFileInstance> filesInFolderFromDB = getMediaFilesInstancesFromPath(path, false);
+        // Batch discipline (scale-prep rule 3): the bulk read above ran batch=true and
+        // left the shared EntityManager open — commit and release the connection
+        // before any file I/O (hashing, EXIF reads) starts.
+        mediaFileInstanceDAO.close();
         long lists = System.nanoTime();
         HashMap<String, MediaFileInstance> filesInFolderFromDBByFilename = new HashMap<>();
         for (MediaFileInstance file : filesInFolderFromDB) {
@@ -330,6 +334,11 @@ public class MediaFileInstanceService {
                 mediaFileInstanceByFilename.put(file.getName(), mediaFileInstance);
                 if (progress != null) progress.increaseProgress();
             }
+            // Batch discipline (scale-prep rule 3): one transaction per file — commit
+            // this file's batched DB work and release the connection before the next
+            // file's hashing/EXIF I/O runs. Also makes an interrupted scan resume at
+            // file granularity (pairs with the ADR-001 idempotent guard).
+            mediaFileInstanceDAO.close();
         }
         long writeDB = System.nanoTime();
         mediaFileInstanceDAO.close();
