@@ -71,7 +71,7 @@ When this finishes, the DB holds every signal Steps 2 and 3 will ever need. **No
 
 - [x] Unhashable files (`mediaHash == EMPTYHASH` → already `invalid`) now labelled `invalid_reason`: TRUNCATED (JPG via EOI-marker test, MP4 via mdat EOF) else DAMAGED. *(commit bcb7a47, InvalidReasonScanTest)*
 - [x] `TIFFHash` MakerNote false-Invalid — **N/A for the scan**: MakerNote recursion is `MAPPING`-mode only; the scan hashes in `HASHING` mode where it is never recursed (HashTest: RAW fixtures hash clean). Belongs to Step 3 (comparison-UI EXIF map) if pursued. *(owner decision 2026-06-13)*
-- [ ] Stripped-EXIF → `invalid_reason = stripped` — **deferred, needs owner decision**: would flip currently-valid files (good media hash, no EXIF) to invalid, with the CLS-02 scanner-output exclusion heuristic. Not a mechanical change like damaged/truncated.
+- [x] Stripped-EXIF → `invalid_reason = STRIPPED` — owner decision (2026-06-13): lost provenance = broken. An EXIF-bearing image type (JPG/RAW) with intact media but no EXIF is invalid/STRIPPED; video/unknown excluded; gated on intact media so it never collides with damaged/truncated. `invalidReasonFor()` is the single source of truth. *(commit 94dd3c3, StrippedExifScanTest)*
 
 ### Filesystem + audit trail
 
