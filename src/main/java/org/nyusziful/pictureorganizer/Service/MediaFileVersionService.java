@@ -40,6 +40,12 @@ public class MediaFileVersionService {
         version.setSoftware(meta.software);
         version.setExifModifyDate(meta.modifyDate);
         version.setExifDigitizedDate(meta.digitizedDate);
+        // Why the media digest failed (D-18): explicit reason if a reader set one,
+        // else DAMAGED. Only meaningful when invalid; left null otherwise.
+        if (Boolean.TRUE.equals(invalid)) {
+            version.setInvalidReason(imageDTO.invalidReason != null
+                    ? imageDTO.invalidReason : InvalidReason.DAMAGED);
+        }
         return version;
     }
     public void saveMediaFileVersion(MediaFileVersion mediaFileVersion) {

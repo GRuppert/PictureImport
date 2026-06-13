@@ -547,6 +547,18 @@ public class JPGHash implements Hasher {
             }
             imageDTO.exifBackup = fileStruct.isBackup();
         }  catch(Exception e) {
+            // Media digest could not be completed — distinguish a truncated file
+            // from other parse damage (D-18). A complete JPEG ends with the EOI
+            // marker (FF D9); a digest failure on a buffer that doesn't is a file
+            // that ran off the end, vs. corrupt internal structure (e.g. a bad
+            // segment length) which still reaches EOI.
+            int n = fileContent.length;
+            boolean endsWithEOI = n >= 2
+                    && (fileContent[n - 2] & 0xFF) == 0xFF
+                    && (fileContent[n - 1] & 0xFF) == 0xD9;
+            if (!endsWithEOI) {
+                imageDTO.invalidReason = org.nyusziful.pictureorganizer.DAL.Entity.InvalidReason.TRUNCATED;
+            }
         }
     }
 

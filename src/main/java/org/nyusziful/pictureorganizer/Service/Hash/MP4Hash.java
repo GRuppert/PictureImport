@@ -96,6 +96,10 @@ public class MP4Hash implements Hasher {
                 imageDTO.mediaHash = MediaFileHash.processHash(digest);
             }
         }  catch(Exception e) {
+            // mdat ran off the end before the declared length — truncated (D-18).
+            if (e instanceof IOException && "File ended unexpectedly".equals(e.getMessage())) {
+                imageDTO.invalidReason = org.nyusziful.pictureorganizer.DAL.Entity.InvalidReason.TRUNCATED;
+            }
         }
     }
 }
