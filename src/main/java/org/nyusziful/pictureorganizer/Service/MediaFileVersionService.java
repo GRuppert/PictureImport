@@ -26,15 +26,21 @@ public class MediaFileVersionService {
     }
 
     public MediaFileVersion createMediaFileVersion(String name, Meta meta, ImageDTO imageDTO, long fileSize, MediaFile mediaFile, MediaFileVersion parent, Boolean invalid) {
+        MediaFileVersion version;
         if (supportedRAWFileType(name)) {
-            return new RAWMediaFileVersion(imageDTO.fullHash, (RAWMediaFileVersion) parent, fileSize, (RAWMediaFile)mediaFile, meta.date, invalid);
+            version = new RAWMediaFileVersion(imageDTO.fullHash, (RAWMediaFileVersion) parent, fileSize, (RAWMediaFile)mediaFile, meta.date, invalid);
         } else if (supportedJPGFileType(name)) {
-            return new JPGMediaFileVersion(imageDTO.fullHash, (JPGMediaFileVersion) parent, fileSize, (JPGMediaFile)mediaFile, meta.date, invalid, imageDTO.exifBackup);
+            version = new JPGMediaFileVersion(imageDTO.fullHash, (JPGMediaFileVersion) parent, fileSize, (JPGMediaFile)mediaFile, meta.date, invalid, imageDTO.exifBackup);
         } else if (supportedVideoFileType(name)) {
-            return new VideoMediaFileVersion(imageDTO.fullHash, (VideoMediaFileVersion) parent, fileSize, (VideoMediaFile)mediaFile, meta.date, invalid);
+            version = new VideoMediaFileVersion(imageDTO.fullHash, (VideoMediaFileVersion) parent, fileSize, (VideoMediaFile)mediaFile, meta.date, invalid);
         } else {
-            return new MediaFileVersion(imageDTO.fullHash, parent, fileSize, mediaFile, meta.date, invalid);
+            version = new MediaFileVersion(imageDTO.fullHash, parent, fileSize, mediaFile, meta.date, invalid);
         }
+        // Whole-file writer facts of this byte-version (PARSED-COLUMNS-PROPOSAL.md).
+        version.setSoftware(meta.software);
+        version.setExifModifyDate(meta.modifyDate);
+        version.setExifDigitizedDate(meta.digitizedDate);
+        return version;
     }
     public void saveMediaFileVersion(MediaFileVersion mediaFileVersion) {
         saveMediaFileVersion(mediaFileVersion, false);

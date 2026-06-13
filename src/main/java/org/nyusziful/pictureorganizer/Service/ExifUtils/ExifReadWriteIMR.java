@@ -90,6 +90,14 @@ public class ExifReadWriteIMR {
         String title = null;
         String keyword = null;
         Integer shotnumber = null;
+        String cameraSerial = null;
+        String software = null;
+        String modifyDate = null;
+        String digitizedDate = null;
+        Integer pixelWidth = null;        // IFD0 fallback
+        Integer pixelHeight = null;
+        Integer exifPixelWidth = null;    // SubIFD — the real decoded pixel dims, preferred
+        Integer exifPixelHeight = null;
         logger.debug("Reading Exif from " + name);
         try {
             tags = readMeta(inputStream, name);
@@ -210,6 +218,36 @@ public class ExifReadWriteIMR {
                         }
                     }
                     break;
+                case "Body Serial Number":
+                case "Camera Serial Number":
+                case "Internal Serial Number":
+                case "Serial Number":
+                    if (cameraSerial == null) cameraSerial = tag[1];
+                    break;
+                case "Software":
+                case "tiff:Software":
+                case "Processing Software":
+                    if (software == null) software = tag[1];
+                    break;
+                case "Date/Time":
+                case "Modify Date":
+                    if (modifyDate == null) modifyDate = tag[1];
+                    break;
+                case "Date/Time Digitized":
+                    if (digitizedDate == null) digitizedDate = tag[1];
+                    break;
+                case "Exif Image Width":
+                    exifPixelWidth = parseLeadingInt(tag[1]);
+                    break;
+                case "Exif Image Height":
+                    exifPixelHeight = parseLeadingInt(tag[1]);
+                    break;
+                case "Image Width":
+                    if (pixelWidth == null) pixelWidth = parseLeadingInt(tag[1]);
+                    break;
+                case "Image Height":
+                    if (pixelHeight == null) pixelHeight = parseLeadingInt(tag[1]);
+                    break;
             }
         }
         ZonedDateTime OrigDT = null;
@@ -226,8 +264,22 @@ public class ExifReadWriteIMR {
         meta.rating = rating;
         meta.make = make;
         meta.shotnumber = shotnumber;
+        meta.cameraSerial = cameraSerial;
+        meta.software = software;
+        meta.modifyDate = modifyDate;
+        meta.digitizedDate = digitizedDate;
+        // Prefer the SubIFD decoded pixel dimensions; fall back to IFD0.
+        meta.pixelWidth = exifPixelWidth != null ? exifPixelWidth : pixelWidth;
+        meta.pixelHeight = exifPixelHeight != null ? exifPixelHeight : pixelHeight;
         System.out.println(meta);
         return meta;
+    }
+
+    /** Parses the leading integer from a drew dimension description like "5312 pixels". */
+    private static Integer parseLeadingInt(String value) {
+        if (value == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(value);
+        return m.find() ? Integer.valueOf(m.group()) : null;
     }
 
     private static Meta createMeta(String originalFilename, ZonedDateTime date, Boolean dateFormat, String model, String iID, String dID, String odID, String orig, String quality, int duration) {

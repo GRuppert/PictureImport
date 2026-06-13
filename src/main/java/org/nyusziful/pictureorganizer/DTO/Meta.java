@@ -33,6 +33,14 @@ public class Meta {
     public String make;
     public Integer shotnumber;
 
+    // Parsed-EXIF columns (PARSED-COLUMNS-PROPOSAL.md) — null = not present in EXIF.
+    public String cameraSerial;       // -> Image.camera_serial
+    public Integer pixelWidth;        // -> Image.pixel_width
+    public Integer pixelHeight;       // -> Image.pixel_height
+    public String software;           // -> MediaFileVersion.software (the edit signal)
+    public String modifyDate;         // -> MediaFileVersion.exif_modify_date (raw EXIF string)
+    public String digitizedDate;      // -> MediaFileVersion.exif_digitized_date (raw EXIF string)
+
     public String latitude;
     public String longitude;
     public String altitude;

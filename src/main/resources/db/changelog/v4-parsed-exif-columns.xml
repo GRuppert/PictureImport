@@ -63,10 +63,10 @@ ALTER TABLE `image`
 
     <!-- ── media_image: per-embedded-image metadata hash ──────────────────── -->
     <changeSet id="v4-media-image-exif-hash" author="auto" dbms="mysql">
-        <comment>exif_hash — MD5 of this image's IFD subtree (IFD0+ExifIFD for MAIN, IFD1 for THMB). The third hash slot (HashSlots / D-01), per embedded image.</comment>
+        <comment>exif_hash — MD5 (32-char hex) of this image's EXIF. The third hash slot (HashSlots / D-01), per embedded image. Stored as hex to match filehash/odid.</comment>
         <sql>
 ALTER TABLE `media_image`
-  ADD COLUMN `exif_hash` varbinary(16) DEFAULT NULL;
+  ADD COLUMN `exif_hash` varchar(32) DEFAULT NULL;
         </sql>
         <rollback>ALTER TABLE `media_image` DROP COLUMN `exif_hash`;</rollback>
     </changeSet>

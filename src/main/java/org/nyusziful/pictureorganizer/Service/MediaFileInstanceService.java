@@ -418,6 +418,10 @@ public class MediaFileInstanceService {
                 image = imageService.getImage(imageDTO, true);
                 if (image == null) {
                     image = new Image(imageDTO.mediaHash, imageDTO.type, meta.make, meta.model);
+                    // Identity-stable parsed columns (PARSED-COLUMNS-PROPOSAL.md).
+                    image.setCameraSerial(meta.cameraSerial);
+                    image.setPixelWidth(meta.pixelWidth);
+                    image.setPixelHeight(meta.pixelHeight);
                     whatToSave.add("image");
                 } else if (image.getCamera_model() == null) {
                     image.setCamera_model(meta.model);
@@ -441,7 +445,10 @@ public class MediaFileInstanceService {
                         whatToSave.add("mediaFile");
                     }
                     mediafileVersion = MediaFileVersionService.getInstance().createMediaFileVersion(name, meta, imageDTO, fileSize, mediaFile, newInstance ? null : mediaFileInstance.getMediaFileVersion(), MediaFileHash.EMPTYHASH.equals(imageDTO.mediaHash));
-                    mediafileVersion.getMedia().add(MediaFileVersionService.getInstance().createMedia(mediafileVersion, image, meta, Media.MediaType.MAIN));
+                    Media mainMedia = MediaFileVersionService.getInstance().createMedia(mediafileVersion, image, meta, Media.MediaType.MAIN);
+                    // exif_hash slot (HashSlots): store the real digest, NULL when absent.
+                    mainMedia.setExifHash(org.nyusziful.pictureorganizer.Service.Hash.HashSlots.isContentHash(imageDTO.exifHash) ? imageDTO.exifHash : null);
+                    mediafileVersion.getMedia().add(mainMedia);
                     whatToSave.add("version");
                 } else if (!newInstance) {
                     if (!mediafileVersion.getMediaFile().equals(mediaFile)) notes += " New versions (id="+mediafileVersion.getId()+") MediaFile doesn't match with the old (id=" + mediaFileInstance.getMediaFileVersion().getId() + ") ones.";
