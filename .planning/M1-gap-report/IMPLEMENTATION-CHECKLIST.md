@@ -58,27 +58,26 @@ When this finishes, the DB holds every signal Steps 2 and 3 will ever need. **No
 
 ### Hashing — REPORT.md `### hashing` (rec 3)
 
-- [ ] `fullHash` → `MediaFileVersion.filehash` *(already wired at `MediaFileInstanceService.java:428`)*
-- [ ] `mediaHash` → `Image.odid` *(already wired)*
-- [ ] `exif_hash` → `Media.exif_hash` on the scan path (per-image IFD subtree, computed while bytes are in memory) *(S — depends on Step 0 column; placement per PARSED-COLUMNS-PROPOSAL.md)*
+- [x] `fullHash` → `MediaFileVersion.filehash` *(already wired)*
+- [x] `mediaHash` → `Image.odid` *(already wired)*
+- [x] `exif_hash` → `Media.exif_hash` from the already-computed `ImageDTO.exifHash` (hex string, NULL when no EXIF). *(commit 30a4b40)*
 
-### EXIF extraction — depends on parsed-columns decision (Step 0)
+### EXIF extraction
 
-- [ ] Extend `ExifReadWriteIMR` / `ExifReadWriteET#readExif` to populate the parsed columns from Step 0 *(M — new code)*
+- [x] `readFileMeta` extracts camera serial, software, ModifyDate, DateTimeDigitized, pixel dims (SubIFD preferred); scan persists them to Image / MediaFileVersion. *(commit 30a4b40, ParsedColumnsScanTest)*
+- [ ] `xmp_history_count` — **deferred**: needs a second structural pass per file and is ~always 0 on a never-imported library; populate later when it carries signal (post-import). Column left NULL = not extracted.
 
 ### Integrity detection — REPORT.md `### integrity` (3 recs)
 
-Atomic with hash write — same transaction.
-
-- [ ] `JPGHash#checkIntegrity` failures → `invalid = true` + `invalid_reason ∈ {damaged, truncated}` *(M)*
-- [ ] Fix `TIFFHash` MakerNote false-Invalid at `:224-225` (detect tag 0x927C, skip vendor recursion; do NOT flip `invalid` on MakerNote parse fail) *(M)*
-- [ ] Stripped-EXIF detection → `invalid_reason = stripped` (excluding scanner output per CLS-02 / D-06) *(S)*
+- [x] Unhashable files (`mediaHash == EMPTYHASH` → already `invalid`) now labelled `invalid_reason`: TRUNCATED (JPG via EOI-marker test, MP4 via mdat EOF) else DAMAGED. *(commit bcb7a47, InvalidReasonScanTest)*
+- [x] `TIFFHash` MakerNote false-Invalid — **N/A for the scan**: MakerNote recursion is `MAPPING`-mode only; the scan hashes in `HASHING` mode where it is never recursed (HashTest: RAW fixtures hash clean). Belongs to Step 3 (comparison-UI EXIF map) if pursued. *(owner decision 2026-06-13)*
+- [ ] Stripped-EXIF → `invalid_reason = stripped` — **deferred, needs owner decision**: would flip currently-valid files (good media hash, no EXIF) to invalid, with the CLS-02 scanner-output exclusion heuristic. Not a mechanical change like damaged/truncated.
 
 ### Filesystem + audit trail
 
-- [ ] `(drive, path)` + `size` + `mtime` recorded *(already wired)*
-- [ ] `DriveService` per-drive identity captured *(already wired)*
-- [ ] `TrackingEntity.upddate` / `updater` stamped on insert (D-19)
+- [x] `(drive, path)` + `size` + `mtime` recorded *(already wired)*
+- [x] `DriveService` per-drive identity captured *(already wired)*
+- [x] `TrackingEntity.upddate` / `updater` stamped on insert (D-19) — already done via `@PrePersist`.
 
 ### Pre-flight gates before pressing Run
 
