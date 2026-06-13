@@ -129,6 +129,18 @@ Reads from Step 0 / Step 1 columns; never re-touches files.
 
 ## Out of M1 scope (carry forward to v2)
 
+### Verification / bit-rot — force-rehash sweep
+
+- [ ] Periodic **force-rehash-and-compare** job: re-read every file, recompute
+  `fullHash`, compare against stored `MediaFileVersion.filehash`; on mismatch,
+  create a new (invalid, reason=DAMAGED) child version with `parent =` the
+  last-known-good and `parent_evidence = other` (path-continuity). This is the
+  ONLY way to catch silent bit-rot — corruption that preserves size+mtime is
+  invisible to the normal (drive,path)+size+mtime rescan (ADR-001 "Known
+  limitation"). Distinct from the one-pass baseline (re-reads files, runs on a
+  slow cadence) and shares machinery with `EXEC-05` re-verification below
+  (both re-hash and stamp a verified/compared timestamp).
+
 ### `### dedup [v2]` — 3 recs
 
 - `EXEC-05` Recent-re-verification gate before dedup eligibility (`L [v2]`) — adds `MediaFileInstance.lastVerified`

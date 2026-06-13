@@ -36,3 +36,19 @@ re-reads where content actually changed.
 - Code comment placed directly above the guard
   (`MediaFileInstanceService.readMediaFileInstance`, private overload)
   references this ADR.
+
+## Known limitation — blind to silent bit-rot
+
+The guard re-reads a file only when `size` or `mtime` differ. A corruption that
+preserves both — a flipped bit on disk (classic bit-rot), the dominant integrity
+risk for a multi-TB library on aging drives — does NOT trip the guard, so the
+file is skipped and never re-hashed. Truncation / partial rewrites change
+size/mtime and ARE caught; silent bit-rot is not.
+
+Detecting silent bit-rot is therefore a separate, deliberate **force-rehash**
+job (re-read every file, recompute `fullHash`, compare against the stored
+`MediaFileVersion.filehash`), not something the normal rescan or the folder
+watcher provides. `BaselineScan --force` does the re-read; the compare-and-flag
+step is the follow-up item recorded under "Verification / bit-rot" in
+IMPLEMENTATION-CHECKLIST.md. This is by design: the cheap incremental scan and
+the expensive integrity sweep are different operations with different cadences.
