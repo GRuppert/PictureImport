@@ -5,6 +5,8 @@ import org.nyusziful.pictureorganizer.DAL.DAO.MediaFileVersionDAOImplHib;
 import org.nyusziful.pictureorganizer.DAL.Entity.*;
 import org.nyusziful.pictureorganizer.DTO.ImageDTO;
 import org.nyusziful.pictureorganizer.DTO.Meta;
+import org.nyusziful.pictureorganizer.Service.Hash.HashSlots;
+import org.nyusziful.pictureorganizer.Service.Hash.MediaFileHash;
 
 import java.util.*;
 
@@ -25,7 +27,9 @@ public class MediaFileVersionService {
         return instance;
     }
 
-    public MediaFileVersion createMediaFileVersion(String name, Meta meta, ImageDTO imageDTO, long fileSize, MediaFile mediaFile, MediaFileVersion parent, Boolean invalid) {
+    public MediaFileVersion createMediaFileVersion(String name, Meta meta, ImageDTO imageDTO, long fileSize, MediaFile mediaFile, MediaFileVersion parent) {
+        InvalidReason reason = invalidReasonFor(name, imageDTO);
+        boolean invalid = reason != null;
         MediaFileVersion version;
         if (supportedRAWFileType(name)) {
             version = new RAWMediaFileVersion(imageDTO.fullHash, (RAWMediaFileVersion) parent, fileSize, (RAWMediaFile)mediaFile, meta.date, invalid);
@@ -40,13 +44,33 @@ public class MediaFileVersionService {
         version.setSoftware(meta.software);
         version.setExifModifyDate(meta.modifyDate);
         version.setExifDigitizedDate(meta.digitizedDate);
-        // Why the media digest failed (D-18): explicit reason if a reader set one,
-        // else DAMAGED. Only meaningful when invalid; left null otherwise.
-        if (Boolean.TRUE.equals(invalid)) {
-            version.setInvalidReason(imageDTO.invalidReason != null
-                    ? imageDTO.invalidReason : InvalidReason.DAMAGED);
-        }
+        version.setInvalidReason(reason);
         return version;
+    }
+
+    /**
+     * The single source of truth for invalid + invalid_reason (D-18). The reasons
+     * are mutually exclusive by construction:
+     * <ul>
+     *   <li>media unparseable ({@code mediaHash == EMPTYHASH}) → the reader's
+     *       explicit reason ({@code TRUNCATED}) or {@code DAMAGED};</li>
+     *   <li>media intact but an EXIF-bearing image type (JPG / RAW) carries no
+     *       EXIF → {@code STRIPPED} (lost provenance — cannot be a trusted
+     *       original; can still be a leaf descendant);</li>
+     *   <li>otherwise valid → {@code null}. Video / unknown types are never
+     *       STRIPPED — absent EXIF there is normal, not lost.</li>
+     * </ul>
+     * @return the reason, or {@code null} when the version is valid
+     */
+    public static InvalidReason invalidReasonFor(String name, ImageDTO imageDTO) {
+        if (MediaFileHash.EMPTYHASH.equals(imageDTO.mediaHash)) {
+            return imageDTO.invalidReason != null ? imageDTO.invalidReason : InvalidReason.DAMAGED;
+        }
+        boolean exifBearing = supportedJPGFileType(name) || supportedRAWFileType(name);
+        if (exifBearing && !HashSlots.isContentHash(imageDTO.exifHash)) {
+            return InvalidReason.STRIPPED;
+        }
+        return null;
     }
     public void saveMediaFileVersion(MediaFileVersion mediaFileVersion) {
         saveMediaFileVersion(mediaFileVersion, false);

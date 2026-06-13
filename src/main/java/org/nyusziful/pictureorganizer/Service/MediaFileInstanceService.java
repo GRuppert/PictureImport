@@ -444,7 +444,7 @@ public class MediaFileInstanceService {
                         mediaFile = MediaFileService.getInstance().createMediaFile(name, meta);
                         whatToSave.add("mediaFile");
                     }
-                    mediafileVersion = MediaFileVersionService.getInstance().createMediaFileVersion(name, meta, imageDTO, fileSize, mediaFile, newInstance ? null : mediaFileInstance.getMediaFileVersion(), MediaFileHash.EMPTYHASH.equals(imageDTO.mediaHash));
+                    mediafileVersion = MediaFileVersionService.getInstance().createMediaFileVersion(name, meta, imageDTO, fileSize, mediaFile, newInstance ? null : mediaFileInstance.getMediaFileVersion());
                     Media mainMedia = MediaFileVersionService.getInstance().createMedia(mediafileVersion, image, meta, Media.MediaType.MAIN);
                     // exif_hash slot (HashSlots): store the real digest, NULL when absent.
                     mainMedia.setExifHash(org.nyusziful.pictureorganizer.Service.Hash.HashSlots.isContentHash(imageDTO.exifHash) ? imageDTO.exifHash : null);
