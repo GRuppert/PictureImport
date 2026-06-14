@@ -26,7 +26,10 @@ public class Media implements Cloneable {
     @JoinColumn(name= "image_id", referencedColumnName="id")
     private Image image;
     @Enumerated(EnumType.STRING)
-    @Column(length = 5, name = "media_type", columnDefinition = "varchar")
+    // length=5 -> Hibernate generates varchar(5) (matches prod media_image.media_type).
+    // NOT columnDefinition="varchar": that emits a length-less `varchar`, which H2
+    // tolerates but MySQL rejects as a syntax error during DDL generation.
+    @Column(length = 5, name = "media_type")
     private MediaType mediaType;
     private String latitude;
     private String longitude;
