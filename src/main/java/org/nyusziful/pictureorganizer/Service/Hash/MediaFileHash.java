@@ -10,6 +10,7 @@ import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import org.apache.commons.io.FilenameUtils;
 import org.slf4j.Logger;
@@ -120,29 +121,32 @@ public class MediaFileHash {
     }
 
     private static ImageDTO compute(File file) {
-        MessageDigest md5Digest;
         ImageDTO imageDTO = new ImageDTO();
-        try {
-            md5Digest = MessageDigest.getInstance("MD5");
-        } catch (NoSuchAlgorithmException ex) {
+
+        // Files >= 2GB: stream the whole-file digest only; no in-memory buffer, so
+        // no media digest (unchanged from the original behaviour).
+        if (file.length() >= Integer.MAX_VALUE - 5) {
+            try (FileInputStream fileStream = new FileInputStream(file);
+                 DigestInputStream in = new DigestInputStream(fileStream, MessageDigest.getInstance("MD5"))) {
+                byte[] buffer = new byte[1 << 16];
+                while (in.read(buffer) != -1) { }
+                imageDTO.fullHash = processHash(in.getMessageDigest().digest());
+            } catch (Exception ex) {
+                LOG.warn("Returning EMPTYHASH: " + ex.getMessage());
+                return imageDTO;
+            }
+            imageDTO.type = Type.getType(file).getDBName();
             return imageDTO;
         }
-        byte[] fileContent = null;
-        try (FileInputStream fileStream = new FileInputStream(file.toString()); DigestInputStream in = new DigestInputStream(fileStream, md5Digest)) {
-            in.on(true);
-            if (file.length() < Integer.MAX_VALUE - 5) {
-                fileContent = new byte[in.available()];
-                int read = in.read(fileContent);
-                if (read == -1) {
-                    throw new IOException("File ended unexpectedly");
-                }
-            } else {
-                byte[] buffer = new byte[4096];
-                while (in.read(buffer) != -1) {}
-            }
-            in.on(false);
-            imageDTO.fullHash = processHash(md5Digest.digest());
-            md5Digest.reset();
+
+        // Read the whole file once, then compute fullHash and mediaHash CONCURRENTLY
+        // over the shared, read-only buffer. The two digests cover different byte
+        // ranges but never mutate the buffer, so sharing across threads is safe;
+        // running them in parallel turns per-file hash time from
+        // sum(fullHash, mediaHash) into max(...). HashTest guards the values.
+        byte[] fileContent;
+        try (FileInputStream fileStream = new FileInputStream(file)) {
+            fileContent = fileStream.readAllBytes();
         } catch (Exception ex) {
             LOG.warn("Returning EMPTYHASH: " + ex.getMessage());
             return imageDTO;
@@ -150,14 +154,32 @@ public class MediaFileHash {
 
         Type type = Type.getType(file);
         imageDTO.type = type.getDBName();
-        if (fileContent != null) {
-            try {
-                getDigest(type, fileContent, imageDTO);
-            }  catch(Exception e) {
+
+        final byte[] buf = fileContent;
+        CompletableFuture<String> fullHashFuture =
+                CompletableFuture.supplyAsync(() -> processHash(md5(buf)));
+        try {
+            getDigest(type, buf, imageDTO);   // mediaHash + exifHash, on this thread
+        } catch (Exception e) {
 //            errorOut("Hash", e);
-            }
+        }
+        try {
+            imageDTO.fullHash = fullHashFuture.join();
+        } catch (Exception e) {
+            LOG.warn("fullHash failed for {}: {}", file, e.getMessage());
         }
         return imageDTO;
+    }
+
+    /** MD5 of the whole array as a single block update. */
+    private static byte[] md5(byte[] data) {
+        try {
+            MessageDigest m = MessageDigest.getInstance("MD5");
+            m.update(data);
+            return m.digest();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("MD5 unavailable", e);
+        }
     }
 
     private static void getDigest(Type type, byte[] fileContent, ImageDTO imageDTO) throws IOException {

@@ -528,17 +528,23 @@ public class JPGHash implements Hasher {
 
 
             md5Digest.reset();
-            BasicFileReader.skipBytes(in, mainImage.getStartAddress() + markerLength);
-            in.on(true);
-            int c = 0;
-            int oldc;
-            do {
-                oldc = c;
-                c = in.read();
-                if (c == -1) {
-                    throw new IOException("File ended unexpectedly");
+            // Media-data digest: hash from just after the SOS marker through the EOI
+            // (FF D9), inclusive — as ONE block update over the in-memory buffer. The
+            // previous loop read this region one byte at a time through a
+            // DigestInputStream, hashing the identical bytes but at ~per-byte MD5 cost
+            // (the scan bottleneck). Same bytes in -> same mediaHash; HashTest guards it.
+            int scanStart = (int) (mainImage.getStartAddress() + markerLength);
+            int eoi = -1;
+            for (int i = scanStart + 1; i < fileContent.length; i++) {
+                if ((fileContent[i - 1] & 0xFF) == 0xFF && (fileContent[i] & 0xFF) == 0xD9) {
+                    eoi = i;
+                    break;
                 }
-            } while (!(oldc == 0xFF && c == 0xD9/*217*/));
+            }
+            if (eoi == -1) {
+                throw new IOException("File ended unexpectedly");
+            }
+            md5Digest.update(fileContent, scanStart, eoi - scanStart + 1);
 
 
             byte[] digest = md5Digest.digest();
