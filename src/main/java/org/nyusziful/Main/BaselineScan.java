@@ -77,18 +77,26 @@ public final class BaselineScan {
         boolean original = false;
         boolean force = false;
         boolean registerDrive = false;
+        boolean createSchema = false;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--sample" -> samplePercent = Double.parseDouble(args[++i]);
                 case "--original" -> original = true;
                 case "--force" -> force = true;
                 case "--register-drive" -> registerDrive = true;
+                case "--create-schema" -> createSchema = true;
                 default -> root = Paths.get(args[i]);
             }
         }
         if (root == null || !Files.isDirectory(root)) {
-            System.err.println("Usage: BaselineScan <root> [--sample <percent>] [--original] [--force] [--register-drive]");
+            System.err.println("Usage: BaselineScan <root> [--sample <percent>] [--original] [--force] [--register-drive] [--create-schema]");
             return 1;
+        }
+
+        // ── schema bootstrap (fresh PC): create the database + tables before any DB use ─
+        if (createSchema) {
+            org.nyusziful.pictureorganizer.DAL.JPAConnection.bootstrapSchema();
+            LOG.info("Schema ensured: {}", org.nyusziful.pictureorganizer.DAL.JPAConnection.schemaName());
         }
 
         // ── drive precondition ──────────────────────────────────────────────

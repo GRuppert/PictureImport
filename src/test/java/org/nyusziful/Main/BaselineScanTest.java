@@ -68,6 +68,15 @@ public class BaselineScanTest {
     }
 
     @Test
+    public void createSchemaFlagNoOpsUnderTestMode() throws Exception {
+        // In TEST mode bootstrapSchema() must no-op (H2 self-creates); the flag
+        // parses and the scan still runs.
+        int exit = BaselineScan.run(new String[]{
+                tempDir.resolve("pics").toString(), "--create-schema", "--register-drive"});
+        assertEquals("scan with --create-schema must succeed under H2", 0, exit);
+    }
+
+    @Test
     public void sampleModeIsDeterministicAndExtrapolates() throws Exception {
         // 100% sample = every file via the single-file path
         int exit = BaselineScan.run(new String[]{
