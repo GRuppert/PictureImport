@@ -326,9 +326,21 @@ public class JPGHash implements Hasher {
     }
 
     public static JPEGMediaFileStruct scan(byte[] fileContent) {
+        return scan(fileContent, false);
+    }
+
+    /**
+     * @param stopAtScan when true, the parse stops at the first Start-Of-Scan
+     *   marker (218): the SOS segment's start is recorded but the entropy-coded
+     *   scan data is NOT walked. The hash path ({@link #readDigest}) only needs
+     *   the SOS start (it locates EOI itself in the buffer), so this skips the
+     *   O(filesize) byte-by-byte marker walk in {@link #readScan}. Every other
+     *   caller passes false and gets the full segment map.
+     */
+    public static JPEGMediaFileStruct scan(byte[] fileContent, boolean stopAtScan) {
         JPEGMediaFileStruct fileStruct = new JPEGMediaFileStruct();
         try (ByteArrayInputStream byteArrayInputStream = new ByteArrayInputStream(fileContent); BufferedInputStream bufferedInputStream = new BufferedInputStream(byteArrayInputStream);) {
-            scan(bufferedInputStream, fileStruct);
+            scan(bufferedInputStream, fileStruct, stopAtScan);
         } catch (FileNotFoundException e) {
             fileStruct.setTerminationMessage("File couldn't be opened.");
         } catch (IOException e) {
@@ -350,6 +362,10 @@ public class JPGHash implements Hasher {
     }
 
     public static void scan(BufferedInputStream fileStream, JPEGMediaFileStruct fileStruct) throws IOException {
+        scan(fileStream, fileStruct, false);
+    }
+
+    public static void scan(BufferedInputStream fileStream, JPEGMediaFileStruct fileStruct, boolean stopAtScan) throws IOException {
         JPGCursor cursor = new JPGCursor();
         cursor.setBufferedInStream(fileStream);
         Integer lastReadByte = -1;
@@ -395,6 +411,16 @@ public class JPGHash implements Hasher {
                         padding = 0;
                         paddingAddress = 0;
 
+                    }
+                    if (stopAtScan && lastReadByte == 218) {
+                        // Hash path: record the SOS segment's start exactly as
+                        // readScan would (startAddress = SOS pos - markerLength) and
+                        // stop — skip the byte-by-byte entropy walk. Length is unused
+                        // by readDigest (it scans for EOI in the buffer) and, with the
+                        // walk skipped, this is the only SOS recorded so mainImage = it.
+                        fileStruct.addSegment(new JPEGSegment(cursor.position + 1 - markerLength, markerLength, 218));
+                        fileStruct.setTerminationMessage("Stopped at Start Of Scan (hash path)");
+                        return;
                     }
 //                    System.out.print("ff" + Integer.toHexString(lastReadByte) + " ");
                     AtomicInteger segmentMarker = new AtomicInteger(lastReadByte);
@@ -488,8 +514,7 @@ public class JPGHash implements Hasher {
         }
         try (DigestInputStream in = new DigestInputStream(new ByteArrayInputStream(fileContent), md5Digest)) {
             byte[] digestDef = md5Digest.digest();
-            JPEGMediaFileStruct fileStruct = null;
-            fileStruct = scan(fileContent);
+            JPEGMediaFileStruct fileStruct = scan(fileContent, /*stopAtScan*/ true);
             final JPEGSegment mainImage = fileStruct.getMainImage();
             if (mainImage == null) throw new IOException("No valid image found");
             in.on(false);
