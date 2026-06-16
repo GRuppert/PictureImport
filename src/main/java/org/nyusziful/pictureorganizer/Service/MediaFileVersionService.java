@@ -54,11 +54,13 @@ public class MediaFileVersionService {
      * <ul>
      *   <li>media unparseable ({@code mediaHash == EMPTYHASH}) → the reader's
      *       explicit reason ({@code TRUNCATED}) or {@code DAMAGED};</li>
-     *   <li>media intact but an EXIF-bearing image type (JPG / RAW) carries no
-     *       EXIF → {@code STRIPPED} (lost provenance — cannot be a trusted
-     *       original; can still be a leaf descendant);</li>
-     *   <li>otherwise valid → {@code null}. Video / unknown types are never
-     *       STRIPPED — absent EXIF there is normal, not lost.</li>
+     *   <li>media intact but a JPG carries no EXIF → {@code STRIPPED} (lost
+     *       provenance — cannot be a trusted original; can still be a leaf
+     *       descendant). The JPG {@code exifHash} also backs EXIF / EXIF-backup
+     *       validation, so it is always computed;</li>
+     *   <li>otherwise valid → {@code null}. RAW is read-only and never has its
+     *       {@code exifHash} computed, so it is never STRIPPED; video / unknown
+     *       types likewise — absent EXIF there is normal, not lost.</li>
      * </ul>
      * @return the reason, or {@code null} when the version is valid
      */
@@ -66,8 +68,7 @@ public class MediaFileVersionService {
         if (MediaFileHash.EMPTYHASH.equals(imageDTO.mediaHash)) {
             return imageDTO.invalidReason != null ? imageDTO.invalidReason : InvalidReason.DAMAGED;
         }
-        boolean exifBearing = supportedJPGFileType(name) || supportedRAWFileType(name);
-        if (exifBearing && !HashSlots.isContentHash(imageDTO.exifHash)) {
+        if (supportedJPGFileType(name) && !HashSlots.isContentHash(imageDTO.exifHash)) {
             return InvalidReason.STRIPPED;
         }
         return null;
