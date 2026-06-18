@@ -115,12 +115,41 @@ public class MediaFileHash {
             ImageDTO hit = CACHE.get(key);
             if (hit != null) return hit;
         }
-        ImageDTO dto = compute(file);
+        ImageDTO dto = compute(file, null);
         CACHE.put(key, dto);
         return dto;
     }
 
-    private static ImageDTO compute(File file) {
+    /**
+     * The {@link ImageDTO} plus the raw file bytes that produced it, so a caller
+     * can parse EXIF from the same buffer instead of re-reading the file from
+     * disk. {@code bytes} is {@code null} on a cache hit or for {@code >= 2 GB}
+     * files — the caller must fall back to reading the file in that case. The
+     * bytes are deliberately NOT cached (they would balloon the DTO cache).
+     */
+    public record HashedBytes(ImageDTO dto, byte[] bytes) {}
+
+    /**
+     * Cached like {@link #getHash(File)} but also hands back the file buffer it
+     * read on a cache miss, letting the caller feed the same bytes to EXIF
+     * parsing and avoid a second read of the same file.
+     */
+    public static HashedBytes getHashWithBytes(File file) {
+        CacheKey key = keyFor(file);
+        ImageDTO hit = CACHE.get(key);
+        if (hit != null) return new HashedBytes(hit, null);
+        byte[][] holder = new byte[1][];
+        ImageDTO dto = compute(file, holder);
+        CACHE.put(key, dto);
+        return new HashedBytes(dto, holder[0]);
+    }
+
+    /**
+     * @param bufferOut when non-null, {@code bufferOut[0]} receives the full
+     *                  file buffer this method read (only for {@code < 2 GB}
+     *                  files); left untouched otherwise.
+     */
+    private static ImageDTO compute(File file, byte[][] bufferOut) {
         ImageDTO imageDTO = new ImageDTO();
 
         // Files >= 2GB: stream the whole-file digest only; no in-memory buffer, so
@@ -151,7 +180,21 @@ public class MediaFileHash {
             LOG.warn("Returning EMPTYHASH: " + ex.getMessage());
             return imageDTO;
         }
+        if (bufferOut != null) bufferOut[0] = fileContent;
+        return hashLoaded(file, fileContent, imageDTO);
+    }
 
+    /**
+     * Computes the hashes for an already-read file buffer — the compute half of
+     * the streaming scan, where a reader thread reads the bytes and a compute
+     * thread hashes them. Equivalent to the in-buffer portion of {@link #compute};
+     * not cached (the scan reads each file once).
+     */
+    public static ImageDTO hashLoaded(File file, byte[] fileContent) {
+        return hashLoaded(file, fileContent, new ImageDTO());
+    }
+
+    private static ImageDTO hashLoaded(File file, byte[] fileContent, ImageDTO imageDTO) {
         Type type = Type.getType(file);
         imageDTO.type = type.getDBName();
 
