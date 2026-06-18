@@ -10,8 +10,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 
 import org.nyusziful.pictureorganizer.DTO.ImageDTO;
 import org.slf4j.Logger;
@@ -25,6 +27,9 @@ import static org.nyusziful.pictureorganizer.Service.Hash.BasicFileReader.readEn
  */
 public class TIFFHash implements Hasher {
     private static final Logger LOG = LoggerFactory.getLogger(TIFFHash.class);
+    /** Hard cap on IFDs parsed per file — far above any real TIFF (which has a
+     *  handful); a backstop for malformed files alongside the cyclic-pointer guard. */
+    private static final int MAX_IFDS = 4096;
     
     private static byte[] getPointers(ArrayList<IfdTag> imageLocationFields, TIFFMediaFileStruct tiffMediaFileStruct) throws IOException {
 /*      RawImageDigest
@@ -157,7 +162,7 @@ public class TIFFHash implements Hasher {
     //0x8769 34665 Exif offset
     //700	, "	XMP
 
-    private static boolean readSubDirectories(List<IfdTag> tags, TIFFMediaFileStruct tiffMediaFileStruct, ImageFileDirectory parent) throws IOException {
+    private static boolean readSubDirectories(List<IfdTag> tags, TIFFMediaFileStruct tiffMediaFileStruct, ImageFileDirectory parent, Set<Long> visited) throws IOException {
         RandomAccessStream bufferedInputStream = tiffMediaFileStruct.getRandomAccessStream();
         for (IfdTag ifdTag : tags) {
             long subIFDsPointer = ifdTag.offset;
@@ -165,7 +170,7 @@ public class TIFFHash implements Hasher {
             int subIFDsPointerLength = ifdTag.getTypeLength();
             if (subIFDsPointerLength == 0) {tiffMediaFileStruct.addWarningMessage("Unknown pointer type " + ifdTag.type + " in tag " + ifdTag.tagIdName + " at " + ifdTag.address + " count " + subIFDs); continue;}
             if (subIFDs == 1) {
-                if(!readIFDirectory(subIFDsPointer, IfdNames.getTag(ifdTag.tagId), tiffMediaFileStruct, parent)) return false;
+                if(!readIFDirectory(subIFDsPointer, IfdNames.getTag(ifdTag.tagId), tiffMediaFileStruct, parent, visited)) return false;
             } else if (subIFDs > 1) {
                 for (int j = 0; j < subIFDs; j++) {
                     if (!tiffMediaFileStruct.jumpTo(subIFDsPointer + j * subIFDsPointerLength)) return false;
@@ -175,7 +180,7 @@ public class TIFFHash implements Hasher {
                     if (!skipBytes(bufferedInputStream, j * subIFDsPointerLength)) {return false;}*/
                     long nextSubIFD = BasicFileReader.readEndianValue(bufferedInputStream, subIFDsPointerLength, tiffMediaFileStruct.getEndian());
                     if (nextSubIFD == 0) continue;
-                    if(!readIFDirectory(nextSubIFD, IfdNames.getTag(ifdTag.tagId), tiffMediaFileStruct, parent)) return false;
+                    if(!readIFDirectory(nextSubIFD, IfdNames.getTag(ifdTag.tagId), tiffMediaFileStruct, parent, visited)) return false;
                 }
             }
         }
@@ -191,8 +196,22 @@ public class TIFFHash implements Hasher {
      * @return false if the read is interrupted, true if the last pointer is 0
      * @throws IOException
      */
-    private static boolean readIFDirectory(long thisIFD, String id, TIFFMediaFileStruct tiffMediaFileStruct, ImageFileDirectory parent) throws IOException {
+    private static boolean readIFDirectory(long thisIFD, String id, TIFFMediaFileStruct tiffMediaFileStruct, ImageFileDirectory parent, Set<Long> visited) throws IOException {
         RandomAccessStream bufferedInputStream = tiffMediaFileStruct.getRandomAccessStream();
+        // Cycle / runaway guard: a malformed TIFF (commonly a Sony MakerNote or
+        // SubIFD whose pointer loops back) can make the IFD graph self-referential
+        // or absurdly long, recursing until the stack overflows and the whole scan
+        // dies. A well-formed file never revisits an offset or exceeds a handful of
+        // IFDs, so this changes nothing for valid files — it only aborts the parse
+        // of a broken one (treated as a broken sub-IFD below).
+        if (!visited.add(thisIFD)) {
+            tiffMediaFileStruct.addWarningMessage("Cyclic IFD pointer to " + thisIFD + " in " + id + " — aborting to avoid infinite recursion");
+            return false;
+        }
+        if (visited.size() > MAX_IFDS) {
+            tiffMediaFileStruct.addWarningMessage("IFD count exceeded " + MAX_IFDS + " in " + id + " — aborting (malformed TIFF)");
+            return false;
+        }
         if (!tiffMediaFileStruct.jumpTo(thisIFD)) return false;
         ImageFileDirectory imageFileDirectory = new ImageFileDirectory(thisIFD, id);
         parent.addTIFFDirectory(imageFileDirectory);
@@ -253,7 +272,7 @@ public class TIFFHash implements Hasher {
                 tiffMediaFileStruct.jumpTo(offset);
             }
         }
-        final boolean brokenSubdir = readSubDirectories(recognizedSubDirs, tiffMediaFileStruct, imageFileDirectory);
+        final boolean brokenSubdir = readSubDirectories(recognizedSubDirs, tiffMediaFileStruct, imageFileDirectory, visited);
 /*        if (subIFDs == 1) {
             if(!readIFDirectory(subIFDsPointer, tiffMediaFileStruct, imageFileDirectory)) return false;
         } else if (subIFDs > 1) {
@@ -275,7 +294,7 @@ public class TIFFHash implements Hasher {
             return true;
         }
         if (nextIFD < 0) return false;
-        return readIFDirectory(nextIFD, "IFD", tiffMediaFileStruct, parent);
+        return readIFDirectory(nextIFD, "IFD", tiffMediaFileStruct, parent, visited);
     }
 
     public static TIFFMediaFileStruct scan(File file, Long startPosition, int mode) {
@@ -332,7 +351,7 @@ public class TIFFHash implements Hasher {
         if (nextIFD == 0) {tiffMediaFileStruct.setTerminationMessage("File first pointer is zero."); return;}
         ImageFileDirectory root = new ImageFileDirectory(startPosition, "root");
         tiffMediaFileStruct.addSegment(root);
-        if (readIFDirectory(nextIFD, "IFD0", tiffMediaFileStruct, root)) tiffMediaFileStruct.setTerminationMessage("Successful."); else tiffMediaFileStruct.setTerminationMessage("Unsuccessful.");
+        if (readIFDirectory(nextIFD, "IFD0", tiffMediaFileStruct, root, new HashSet<>())) tiffMediaFileStruct.setTerminationMessage("Successful."); else tiffMediaFileStruct.setTerminationMessage("Unsuccessful.");
         return;
     }
 
