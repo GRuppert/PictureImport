@@ -32,8 +32,23 @@ public class JPAConnection {
     /** Case-sensitive collation — hashes/filenames must compare exactly. */
     private static final String MYSQL_COLLATION = "utf8mb4 COLLATE utf8mb4_0900_as_cs";
 
-    /** Schema name for the current mode: {@code devpictureorganizer} in DEV, else {@code pictureorganizer}. */
+    /**
+     * Schema name for the current mode. Override with {@code -Dporg.db.schema=<name>}
+     * to point at a throwaway database (e.g. a test run that must not touch prod);
+     * otherwise {@code devpictureorganizer} in DEV, else {@code pictureorganizer}.
+     *
+     * <p>The override is restricted to {@code [A-Za-z0-9_]} because the name is
+     * concatenated into the {@code CREATE DATABASE} statement.
+     */
     public static String schemaName() {
+        String override = System.getProperty("porg.db.schema");
+        if (override != null && !override.isBlank()) {
+            String name = override.trim();
+            if (!name.matches("[A-Za-z0-9_]+"))
+                throw new IllegalArgumentException(
+                        "porg.db.schema must match [A-Za-z0-9_]+, got: " + override);
+            return name;
+        }
         return (isDev() ? "dev" : "") + "pictureorganizer";
     }
 
