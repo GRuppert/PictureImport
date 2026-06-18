@@ -50,6 +50,11 @@ public class MP4Hash implements Hasher {
             in.on(false);
             boolean EOF = false;
             do {
+                // No full box header left (empty/truncated file). Without this guard a
+                // 0-byte or sub-8-byte file makes readEndianValue read past EOF, yielding
+                // a negative box size that never trips the EOF checks below -> infinite
+                // loop. Breaking leaves mediaHash == EMPTYHASH -> flagged DAMAGED (D-18).
+                if (in.available() < 8) break;
                 length = readEndianValue(in, 4, false) - 8;
 //                        byte boxLength[] = readBytes(in, 4);
                 String desc = new String(readBytes(in, 4));
@@ -61,7 +66,8 @@ public class MP4Hash implements Hasher {
                 } else if (length == -8) {
                     // until eof
                     EOF = true;
-                } else if (length >= in.available()) {
+                } else if (length < 0 || length >= in.available()) {
+                    // negative = garbage/EOF box size; >= available = box overruns the file
                     EOF = true;
                 }
                 if (desc.equals("mdat")) {
