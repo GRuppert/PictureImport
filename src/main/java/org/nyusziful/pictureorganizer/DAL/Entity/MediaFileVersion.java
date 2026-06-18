@@ -13,7 +13,8 @@ import java.util.Set;
 
 @Entity
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
-@Table(name = "media_file_version")
+@Table(name = "media_file_version",
+       indexes = @Index(name = "idx_mfv_filehash", columnList = "filehash"))
 @DiscriminatorColumn(name = "file_type")
 @DiscriminatorValue("DEF")
 public class MediaFileVersion extends TrackingEntity {

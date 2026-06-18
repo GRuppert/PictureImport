@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.26.xsd">
+
+    <!--
+        V5 — Baseline-scan corrections (2026-06-16)
+        MySQL-only (dbms="mysql") — H2 tests generate from entity annotations.
+
+        Two post-V4 corrections found while running the full 10TB baseline scan:
+          1. media_file_version.filehash had no index. It is looked up once per
+             scanned file (getMediafileVersionByFileHash) — without an index that
+             is a full table scan whose cost grows with row count, so the scan
+             slowed measurably as the DB filled (~200k rows). Mirrored by the
+             @Index on the MediaFileVersion entity (covers hbm2ddl bootstrap/H2).
+          2. RAW rows were wrongly flagged STRIPPED. RAW is read-only; its
+             exifHash is never computed, so the STRIPPED rule is now JPG-only
+             (MediaFileVersionService.invalidReasonFor). RAW media/full hashes
+             were always correct — this is a DB-only fix, no rescan.
+    -->
+
+    <!-- ── media_file_version: index the per-file filehash lookup ──────────── -->
+    <changeSet id="v5-mfv-filehash-index" author="auto" dbms="mysql">
+        <preConditions onFail="MARK_RAN"
+                       onFailMessage="idx_mfv_filehash already present (created manually or by hbm2ddl=update from the @Index) — marking ran">
+            <not><indexExists indexName="idx_mfv_filehash" tableName="media_file_version"/></not>
+        </preConditions>
+        <comment>Index filehash — eliminates the full table scan in getMediafileVersionByFileHash that grew with row count. Matches @Index(idx_mfv_filehash) on the MediaFileVersion entity.</comment>
+        <createIndex indexName="idx_mfv_filehash" tableName="media_file_version">
+            <column name="filehash"/>
+        </createIndex>
+        <rollback>
+            <dropIndex indexName="idx_mfv_filehash" tableName="media_file_version"/>
+        </rollback>
+    </changeSet>
+
+    <!-- ── media_file_version: lift the false STRIPPED flag on RAW rows ────── -->
+    <changeSet id="v5-raw-not-stripped" author="auto" dbms="mysql">
+        <comment>Clear the false STRIPPED flag on RAW rows scanned under the pre-fix rule. Touches only RAW rows whose sole reason is STRIPPED — real TRUNCATED/DAMAGED RAW are left untouched. Idempotent (re-run matches 0 rows).</comment>
+        <sql>
+UPDATE `media_file_version`
+SET `invalid` = 0,
+    `invalid_reason` = NULL
+WHERE `file_type` = 'RAW'
+  AND `invalid_reason` = 'STRIPPED';
+        </sql>
+        <!-- Data correction: nothing to undo (we do not want to re-flag RAW as invalid). -->
+        <rollback/>
+    </changeSet>
+
+</databaseChangeLog>
