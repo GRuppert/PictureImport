@@ -167,15 +167,35 @@ public final class BaselineScan {
             for (Path p : allFiles) folders.add(p.getParent());
             planned = allFiles.size();
             LOG.info("Full mode: {} folders", folders.size());
-            for (Path folder : folders) {
-                try {
-                    service.readMediaFilesFromFolderInternal(
-                            folder, original, force, CommonProperties.getInstance().getZone(), "", null);
-                } catch (RuntimeException e) {
-                    errors++;
-                    LOG.warn("folder scan failed for {}: {}", folder, e.getMessage());
+            // Across-file compute parallelism: a bounded read→compute pipeline
+            // runs hash + EXIF ahead of this single-threaded DB loop. Two knobs:
+            //   read.threads    — size to storage (1-2 single disk, 3-4 array)
+            //   compute.threads — size to cores
+            // The folder loop below consumes prepared results while doing DB work.
+            boolean parallel = Boolean.getBoolean("porg.scan.parallel");
+            if (parallel) {
+                int readThreads = Integer.getInteger("porg.scan.read.threads", 2);
+                int computeThreads = Integer.getInteger("porg.scan.compute.threads",
+                        Runtime.getRuntime().availableProcessors());
+                int inflightMb = Integer.getInteger("porg.scan.inflight.mb", 1024);
+                service.beginParallelScan(new ArrayList<>(allFiles),
+                        CommonProperties.getInstance().getZone(), readThreads, computeThreads, inflightMb);
+                System.out.printf("Streaming parallel scan: read=%d compute=%d in-flight=%dMB%n",
+                        readThreads, computeThreads, inflightMb);
+            }
+            try {
+                for (Path folder : folders) {
+                    try {
+                        service.readMediaFilesFromFolderInternal(
+                                folder, original, force, CommonProperties.getInstance().getZone(), "", null);
+                    } catch (RuntimeException e) {
+                        errors++;
+                        LOG.warn("folder scan failed for {}: {}", folder, e.getMessage());
+                    }
+                    peakHeap = Math.max(peakHeap, usedHeap());
                 }
-                peakHeap = Math.max(peakHeap, usedHeap());
+            } finally {
+                if (parallel) service.endParallelScan();
             }
             for (Path p : allFiles) {
                 try {
@@ -222,6 +242,7 @@ public final class BaselineScan {
             }
         }
         System.out.println("Telemetry appended to " + telemetryFile.toAbsolutePath());
+        MediaFileInstanceService.printScanProfile();
         return errors == 0 ? 0 : 1;
     }
 

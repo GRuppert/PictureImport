@@ -17,6 +17,7 @@ import org.nyusziful.pictureorganizer.UI.Contoller.MainController;
 import org.nyusziful.pictureorganizer.UI.Model.TableViewMediaFileInstance;
 import org.nyusziful.pictureorganizer.UI.ProgressLeakingTask;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -24,7 +25,12 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.sql.Timestamp;
 import java.time.ZoneId;
 import java.util.*;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static java.lang.Boolean.TRUE;
 import static org.nyusziful.pictureorganizer.Service.ExifUtils.ExifService.createXmp;
@@ -52,6 +58,212 @@ public class MediaFileInstanceService {
             instance = new MediaFileInstanceService();
         }
         return instance;
+    }
+
+    // ── Scan profiling (gated by -Dporg.scan.profile=true; zero cost when off) ──
+    // Splits per-file work into the two stages a producer/consumer pipeline would
+    // separate: COMPUTE (hash + exif — parallelizable, no DB) vs DB (resolve +
+    // write + per-folder bulk read — must stay on one EntityManager thread).
+    private static final boolean PROFILE = Boolean.getBoolean("porg.scan.profile");
+    private static final AtomicLong profHashNs = new AtomicLong();
+    private static final AtomicLong profExifNs = new AtomicLong();
+    private static final AtomicLong profResolveNs = new AtomicLong();
+    private static final AtomicLong profWriteNs = new AtomicLong();
+    private static final AtomicLong profFolderReadNs = new AtomicLong();
+    private static final AtomicLong profFiles = new AtomicLong();
+
+    /** Print the aggregate per-stage breakdown (no-op unless profiling is on). */
+    public static void printScanProfile() {
+        if (!PROFILE) return;
+        long files = profFiles.get();
+        System.out.println("─".repeat(72));
+        System.out.println("[scan-profile] files measured (new/changed only): " + files);
+        if (files == 0) {
+            System.out.println("  nothing re-processed — run with --force to measure already-scanned files");
+            return;
+        }
+        long hash = profHashNs.get(), exif = profExifNs.get();
+        long resolve = profResolveNs.get(), write = profWriteNs.get(), folder = profFolderReadNs.get();
+        long compute = hash + exif;                  // Stage A: parallelizable, no DB
+        long db = resolve + write + folder;          // Stage B: single DB thread
+        long serial = compute + db;
+        printScanStage("hash (read+digest)", hash, files);
+        printScanStage("exif (readMeta)", exif, files);
+        printScanStage("db resolve+wiring", resolve, files);
+        printScanStage("db write+flush", write, files);
+        printScanStage("folder bulk read", folder, files);
+        System.out.println("  ----");
+        printScanStage("COMPUTE  A = hash+exif", compute, files);
+        printScanStage("DB       B = resolve+write+folder", db, files);
+        printScanStage("serial   A+B (today)", serial, files);
+        printScanStage("pipelined ~ max(A,B)", Math.max(compute, db), files);
+        double speedup = (double) serial / Math.max(1, Math.max(compute, db));
+        System.out.printf("  est. pipeline ceiling: %.2fx (bottleneck = %s)%n",
+                speedup, compute >= db ? "COMPUTE" : "DB");
+        System.out.println("─".repeat(72));
+    }
+
+    private static void printScanStage(String label, long ns, long files) {
+        System.out.printf("  %-36s %9d ms total  %8.3f ms/file%n",
+                label, ns / 1_000_000, ns / 1_000_000.0 / files);
+    }
+
+    // ── Streaming across-file compute (-Dporg.scan.parallel=true) ───────────────
+    // COMPUTE (hash + EXIF) is the scan bottleneck and has no DB dependency. A
+    // bounded read→compute pipeline runs it ahead of the single-threaded DB loop:
+    //   R reader threads  (sized to storage: 1-2 single disk, 3-4 array)
+    //   C compute threads (sized to cores)
+    //   bounded buffer queue between them = backpressure + flat memory.
+    // readMediaFileInstance consumes prepared results in folder order; a miss
+    // (big file / read or compute error / not enqueued) falls back to inline
+    // compute, so correctness never depends on the pipeline.
+    public record Prepared(ImageDTO dto, Meta meta) {}
+    private volatile ScanPipeline pipeline;
+
+    public void beginParallelScan(List<Path> files, ZoneId zone, int readThreads, int computeThreads, int maxInFlightMb) {
+        pipeline = new ScanPipeline(files, zone, readThreads, computeThreads, maxInFlightMb);
+    }
+
+    public void endParallelScan() {
+        ScanPipeline p = pipeline;
+        pipeline = null;
+        if (p != null) p.close();
+    }
+
+    /**
+     * Bounded read→compute pipeline. Reader threads pull files from a shared
+     * iterator (in order) and read bytes; compute threads hash + EXIF them and
+     * complete per-file futures the consumer joins.
+     *
+     * <p>Backpressure is by <b>bytes in flight, not file count</b> — a permit
+     * semaphore sized in MB. This is essential: each slot holds the whole file in
+     * memory, so a count-based bound (e.g. 40 slots) blows the heap on a folder of
+     * large videos. A reader acquires ≈ the file's MB before reading and a compute
+     * thread releases them after hashing; one file is capped at the whole budget
+     * (so a single big file proceeds alone rather than deadlocking). Files ≥ 2 GB
+     * are not buffered — the consumer reads them inline. Threads catch
+     * {@link Throwable} so an OOM/Error on one file never silently kills a worker
+     * and hangs the consumer; the file just falls back to inline compute.
+     */
+    static final class ScanPipeline implements AutoCloseable {
+        private static final Object[] POISON = new Object[0];
+        private final BlockingQueue<Object[]> buffers = new java.util.concurrent.LinkedBlockingQueue<>();
+        private final ConcurrentHashMap<String, CompletableFuture<Prepared>> results = new ConcurrentHashMap<>();
+        private final java.util.concurrent.Semaphore byteBudgetMb;
+        private final int maxInFlightMb;
+        private final Iterator<Path> fileIter;
+        private final ZoneId zone;
+        private final int computeThreads;
+        private final AtomicInteger activeReaders;
+        private final List<Thread> threads = new ArrayList<>();
+        private volatile boolean closed = false;
+
+        ScanPipeline(List<Path> files, ZoneId zone, int readThreads, int computeThreads, int maxInFlightMb) {
+            this.zone = zone;
+            this.computeThreads = computeThreads;
+            this.maxInFlightMb = Math.max(1, maxInFlightMb);
+            this.byteBudgetMb = new java.util.concurrent.Semaphore(this.maxInFlightMb);
+            for (Path p : files) results.put(p.toFile().getAbsolutePath(), new CompletableFuture<>());
+            this.fileIter = files.iterator();
+            this.activeReaders = new AtomicInteger(readThreads);
+            for (int i = 0; i < readThreads; i++) start("scan-read-" + i, this::readLoop);
+            for (int i = 0; i < computeThreads; i++) start("scan-compute-" + i, this::computeLoop);
+        }
+
+        private void start(String name, Runnable r) {
+            Thread t = new Thread(r, name);
+            t.setDaemon(true);
+            threads.add(t);
+            t.start();
+        }
+
+        private synchronized Path nextFile() {
+            return fileIter.hasNext() ? fileIter.next() : null;
+        }
+
+        private int permitsFor(long len) {
+            long mb = Math.max(1, len >> 20);                  // round up to ≥1 MB
+            return (int) Math.min(mb, maxInFlightMb);          // cap so one big file can proceed alone
+        }
+
+        private void readLoop() {
+            try {
+                Path p;
+                while (!closed && (p = nextFile()) != null) {
+                    File f = p.toFile();
+                    String key = f.getAbsolutePath();
+                    long len = f.length();
+                    if (len >= Integer.MAX_VALUE - 5) {        // too big to buffer → inline
+                        complete(key, null);
+                        continue;
+                    }
+                    int permits = permitsFor(len);
+                    byteBudgetMb.acquire(permits);             // backpressure by bytes
+                    byte[] bytes;
+                    try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                        bytes = in.readAllBytes();
+                    } catch (Throwable t) {                    // incl. OOM on a huge read
+                        byteBudgetMb.release(permits);
+                        complete(key, null);
+                        continue;
+                    }
+                    buffers.put(new Object[]{f, bytes, permits});
+                }
+            } catch (InterruptedException ignored) {
+            } finally {
+                if (activeReaders.decrementAndGet() == 0) {    // last reader stops compute
+                    for (int i = 0; i < computeThreads; i++) {
+                        try { buffers.put(POISON); }
+                        catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+                    }
+                }
+            }
+        }
+
+        private void computeLoop() {
+            try {
+                while (true) {
+                    Object[] item = buffers.take();
+                    if (item == POISON) break;
+                    File f = (File) item[0];
+                    byte[] bytes = (byte[]) item[1];
+                    int permits = (Integer) item[2];
+                    Prepared prepared = null;
+                    try {
+                        ImageDTO dto = MediaFileHash.hashLoaded(f, bytes);
+                        Meta meta = ExifService.readMeta(new ByteArrayInputStream(bytes), f.getName(), zone);
+                        prepared = new Prepared(dto, meta);
+                    } catch (Throwable t) {                    // never let a bad file kill the worker
+                        // leave null → consumer inline-computes
+                    } finally {
+                        byteBudgetMb.release(permits);         // free the memory budget
+                        complete(f.getAbsolutePath(), prepared);
+                    }
+                }
+            } catch (InterruptedException ignored) {
+            }
+        }
+
+        private void complete(String key, Prepared p) {
+            CompletableFuture<Prepared> cf = results.get(key);
+            if (cf != null) cf.complete(p);
+        }
+
+        /** Consumer (DB thread): the prepared result for this file, blocking until
+         *  it is ready; {@code null} if not pipelined (big file / error / not enqueued). */
+        Prepared take(String absPath) {
+            CompletableFuture<Prepared> cf = results.get(absPath);
+            if (cf == null) return null;
+            Prepared p = cf.join();
+            results.remove(absPath);
+            return p;
+        }
+
+        @Override public void close() {
+            closed = true;
+            results.values().forEach(cf -> cf.complete(null));       // release any joiners
+            threads.forEach(Thread::interrupt);
+        }
     }
 
     public MediaFileInstance getMediaFileInstance(Drive drive, Path path, boolean withImage) {
@@ -321,13 +533,25 @@ public class MediaFileInstanceService {
         // before any file I/O (hashing, EXIF reads) starts.
         mediaFileInstanceDAO.close();
         long lists = System.nanoTime();
+        if (PROFILE) profFolderReadNs.addAndGet(lists - getFiles);
         HashMap<String, MediaFileInstance> filesInFolderFromDBByFilename = new HashMap<>();
         for (MediaFileInstance file : filesInFolderFromDB) {
             filesInFolderFromDBByFilename.put(file.getFilePath().toString().toLowerCase(), file);
         }
         long readfiles = System.nanoTime();
         for (File file : path.toFile().listFiles()) {
-            MediaFileInstance mediaFileInstance = readMediaFileInstance(file, filesInFolderFromDBByFilename, folder, original, force, zone, notes);
+            MediaFileInstance mediaFileInstance = null;
+            try {
+                mediaFileInstance = readMediaFileInstance(file, filesInFolderFromDBByFilename, folder, original, force, zone, notes);
+            } catch (Throwable t) {
+                // One malformed file must not abort the whole scan. The pipeline's
+                // compute worker already catches Throwable, but a missed/late file
+                // falls back to inline compute on THIS (DB consumer) thread — so an
+                // Error like StackOverflowError (e.g. a TIFF with a cyclic IFD
+                // pointer) would otherwise kill the run here. Log + skip; the
+                // size/mtime delta re-processes the file on the next walk.
+                System.err.println("skipping " + file + " — compute failed: " + t);
+            }
             if (mediaFileInstance != null) {
                 if (original && mediaFileInstance instanceof JPGMediaFileInstance && !((JPGMediaFile)mediaFileInstance.getMediaFileVersion().getMediaFile()).isStandalone())
                     sidecarJPGs.add(mediaFileInstance);
@@ -394,7 +618,7 @@ public class MediaFileInstanceService {
             assert folder != null;
             final Timestamp dateMod = new Timestamp(attrs.lastModifiedTime().toMillis());
             dateMod.setNanos(0);
-            ArrayList<Long> times = new ArrayList<>();
+            long mHashStart = 0, mAfterHash = 0, mAfterExif = 0;
             final long fileSize = attrs.size();
             // PRESERVATION RULE (ADR-001 / REPORT.md scale-prep rule 5): this
             // (drive,path) + size + mtime short-circuit IS the scan's resumability
@@ -410,10 +634,31 @@ public class MediaFileInstanceService {
             ) {
                 final String name = filePath.getFileName().toString();
                 System.out.println(file.toPath());
-                ImageDTO imageDTO = getHash(filePath.toFile());
-                times.add(System.nanoTime());
-                Meta meta = ExifService.readMeta(filePath.toFile(), zone);
-                times.add(System.nanoTime());
+                mHashStart = System.nanoTime();
+                // Across-file compute parallelism: hash + EXIF may have been computed
+                // off-thread by the streaming pipeline. Use that result and keep the
+                // DB work on this thread; fall back to inline compute on a miss.
+                ScanPipeline pl = pipeline;
+                Prepared pre = (pl == null) ? null : pl.take(file.getAbsolutePath());
+                ImageDTO imageDTO;
+                Meta meta;
+                if (pre != null) {
+                    imageDTO = pre.dto();
+                    mAfterHash = System.nanoTime();
+                    meta = pre.meta();
+                    mAfterExif = System.nanoTime();
+                } else {
+                    MediaFileHash.HashedBytes hashed = MediaFileHash.getHashWithBytes(filePath.toFile());
+                    imageDTO = hashed.dto();
+                    mAfterHash = System.nanoTime();
+                    // Reuse the buffer the hash pass already read instead of re-reading
+                    // the file just to parse EXIF. Falls back to a file read when the
+                    // hash came from cache or the file was too big to buffer.
+                    meta = hashed.bytes() != null
+                            ? ExifService.readMeta(new ByteArrayInputStream(hashed.bytes()), name, zone)
+                            : ExifService.readMeta(filePath.toFile(), zone);
+                    mAfterExif = System.nanoTime();
+                }
                 Image image;
                 image = imageService.getImage(imageDTO, true);
                 if (image == null) {
@@ -430,7 +675,6 @@ public class MediaFileInstanceService {
                     image.setCamera_make(meta.make);
                     whatToSave.add("image");
                 }
-                times.add(System.nanoTime());
 
                 MediaFile mediaFile = newInstance ? null : mediaFileInstance.getMediaFileVersion().getMediaFile();
 
@@ -463,7 +707,6 @@ public class MediaFileInstanceService {
                         whatToSave.add("instance");
                     }
                 }
-                times.add(System.nanoTime());
             }
             if (Boolean.TRUE.equals(original) && !mediaFileInstance.getMediaFileVersion().equals(mediaFileInstance.getMediaFileVersion().getMediaFile().getOriginalVersion())) {
                     mediaFileInstance.getMediaFileVersion().getMediaFile().setOriginalVersion(mediaFileInstance.getMediaFileVersion());
@@ -492,12 +735,12 @@ public class MediaFileInstanceService {
             }
             mediaDAO.flush();
             long WriteToDBEnd = System.nanoTime();
-            if (false) {
-                Long prevTime = null;
-                for (Long time : times) {
-                    if (prevTime != null) System.out.println(TimeUnit.NANOSECONDS.toMillis(time - prevTime));
-                    prevTime = time;
-                }
+            if (PROFILE && mHashStart != 0) {
+                profHashNs.addAndGet(mAfterHash - mHashStart);
+                profExifNs.addAndGet(mAfterExif - mAfterHash);
+                profResolveNs.addAndGet(WriteToDBStart - mAfterExif);
+                profWriteNs.addAndGet(WriteToDBEnd - WriteToDBStart);
+                profFiles.incrementAndGet();
             }
         }
         return mediaFileInstance;
