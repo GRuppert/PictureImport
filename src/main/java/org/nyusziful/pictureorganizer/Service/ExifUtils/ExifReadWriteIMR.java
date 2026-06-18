@@ -271,7 +271,6 @@ public class ExifReadWriteIMR {
         // Prefer the SubIFD decoded pixel dimensions; fall back to IFD0.
         meta.pixelWidth = exifPixelWidth != null ? exifPixelWidth : pixelWidth;
         meta.pixelHeight = exifPixelHeight != null ? exifPixelHeight : pixelHeight;
-        System.out.println(meta);
         return meta;
     }
 
