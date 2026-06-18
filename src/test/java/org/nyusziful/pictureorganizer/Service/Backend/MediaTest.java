@@ -17,6 +17,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.*;
 
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
@@ -148,6 +150,13 @@ public class MediaTest {
 
     private void rotate(File file) throws IOException {
         Files.copy(new File(this.getClass().getClassLoader().getResource("RAWJPG/rotated/JPG1.JPG").getFile()).toPath(), file.toPath(), REPLACE_EXISTING);
+        // The rotated fixture has the same byte size as the original, and Maven stamps
+        // both target/test-classes copies within the same second (and Files.copy
+        // preserves the source mtime), so the scan's (size, second-resolution mtime)
+        // change-detection can't see the swap. A real in-place edit bumps mtime — force
+        // a clearly newer one so the test exercises the intended "content changed" path
+        // instead of flaking on whether the two fixtures straddle a second boundary.
+        Files.setLastModifiedTime(file.toPath(), FileTime.from(Instant.now().plusSeconds(5)));
     }
 
 
