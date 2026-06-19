@@ -8,6 +8,18 @@
 
 ---
 
+## ▶ Execution status (2026-06-19)
+
+- **Step 0 — Foundation: COMPLETE.** All schema migrations shipped (V4/V5, now Liquibase single-source — `mvn liquibase:update` / `bootstrapSchema()` run the changelog, H2 path removed). `ClassificationLock` + `HashSlots` exist; `MediaFileVersion.equals` reworked to non-traversing identity (filehash+size); hot-path fetches mostly LAZY. Scale-prep validated by Step 1 completing at scale (perf in `.claude/SCAN-HANDOFF.md`). Open Question #2 resolved = Option A `(odid,type)`.
+- **Step 1 — One-pass digest: BUILT & EXECUTED.** `BaselineScan` ran both drives into `pictureorganizer_parallel` — 1,128,568 instances / 391,265 contents, 0 errors. Doubles as the DATA-* data-state audit → **`.planning/DATA-STATE-AUDIT.md`**. `xmp_history_count` left NULL (deferred); `parent_evidence`/`parent_id` empty by design (Step 2/3).
+- **Step 2 — Auto-classification: NOT STARTED** (DB-only; draft → `.planning/STEP2-auto-classification.md`).
+- **Step 3 — Review UI: NOT STARTED.**
+- **Caveat:** ran into the throwaway `pictureorganizer_parallel`, not prod. Promoting parallel → production baseline is a separate step.
+
+The per-item checkboxes below predate execution and are not all individually re-ticked; the banner above is the authoritative status.
+
+---
+
 ## Step 0 — Foundation (must land before the digest)
 
 The schema and locks Step 1 depends on. Splitting this out so Step 1 doesn't have to be re-run if a column is missing.
