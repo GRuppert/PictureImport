@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.26.xsd">
+
+    <!--
+        DB HISTORY — narrative only, NOT executed by `liquibase update`
+        ===============================================================
+
+        This changelog documents how the schema evolved (V1 monolith → V2 normalisation
+        → V3 production state). It is deliberately NOT included by db.changelog-master.xml
+        because it is not runnable from an empty database: the V2 step is a one-time
+        data-migration replay (CREATE TABLE … SELECT … FROM media_file_old) that assumes a
+        populated V1 schema and references legacy tables that fresh deployments never have.
+
+        The collapsed end-state of V1→V3 is reproduced as runnable DDL in v0-baseline.xml,
+        which IS what the master changelog executes. Keep these files for reference; to
+        actually create/upgrade a database use db.changelog-master.xml.
+
+        (If you ever need to replay this against a matching legacy DB for study, run it
+        explicitly as its own changelog — never as part of the master.)
+    -->
+
+    <include file="v1-initial-schema.xml"   relativeToChangelogFile="true"/>
+    <include file="v2-normalization.xml"    relativeToChangelogFile="true"/>
+    <include file="v3-current-additions.xml" relativeToChangelogFile="true"/>
+
+</databaseChangeLog>

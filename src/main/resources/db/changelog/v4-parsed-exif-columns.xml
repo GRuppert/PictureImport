@@ -24,14 +24,17 @@
 
     <!-- ── image: unique key back to (odid, type) ─────────────────────────── -->
     <changeSet id="v4-image-odid-unique-drop-valid" author="auto" dbms="mysql">
-        <preConditions onFail="HALT" onFailMessage="image has (odid,type) duplicates — repair-campaign residue (valid=false rows) must be cleaned up before tightening ODID_UNIQUE. Find them with: SELECT odid, type, COUNT(*) FROM image GROUP BY odid, type HAVING COUNT(*) &gt; 1;">
-            <sqlCheck expectedResult="0">
-                SELECT COUNT(*) FROM (
-                    SELECT 1 FROM image GROUP BY odid, type HAVING COUNT(*) > 1
-                ) d
-            </sqlCheck>
+        <preConditions onFail="MARK_RAN" onFailMessage="ODID_UNIQUE is already (odid,type) or absent — nothing to tighten, marking ran.">
+            <and>
+                <indexExists indexName="ODID_UNIQUE" tableName="image"/>
+                <sqlCheck expectedResult="1">
+                    SELECT COUNT(*) FROM information_schema.statistics
+                    WHERE table_schema = DATABASE() AND table_name = 'image'
+                      AND index_name = 'ODID_UNIQUE' AND column_name = 'valid'
+                </sqlCheck>
+            </and>
         </preConditions>
-        <comment>One Image row per picture identity — valid removed from the unique key (Open Question #2, Option A)</comment>
+        <comment>One Image row per picture identity — valid removed from the unique key (Open Question #2, Option A). Runs only while ODID_UNIQUE still includes `valid`; if (odid,type) duplicates remain (repair-campaign residue), the ADD UNIQUE below fails loudly — clean them up first: SELECT odid, type, COUNT(*) FROM image GROUP BY odid, type HAVING COUNT(*) &gt; 1;</comment>
         <sql>
 ALTER TABLE `image`
   DROP INDEX `ODID_UNIQUE`,
@@ -46,6 +49,9 @@ ALTER TABLE `image`
 
     <!-- ── image: identity-stable parsed columns ─────────────────────────── -->
     <changeSet id="v4-image-parsed-columns" author="auto" dbms="mysql">
+        <preConditions onFail="MARK_RAN" onFailMessage="image.camera_serial already present — marking ran.">
+            <not><columnExists tableName="image" columnName="camera_serial"/></not>
+        </preConditions>
         <comment>camera_serial (per-device trust tiers + camera inventory) and pixel dimensions (export/resize chain queries). NULL = not extracted.</comment>
         <sql>
 ALTER TABLE `image`
@@ -63,6 +69,9 @@ ALTER TABLE `image`
 
     <!-- ── media_image: per-embedded-image metadata hash ──────────────────── -->
     <changeSet id="v4-media-image-exif-hash" author="auto" dbms="mysql">
+        <preConditions onFail="MARK_RAN" onFailMessage="media_image.exif_hash already present — marking ran.">
+            <not><columnExists tableName="media_image" columnName="exif_hash"/></not>
+        </preConditions>
         <comment>exif_hash — MD5 (32-char hex) of this image's EXIF. The third hash slot (HashSlots / D-01), per embedded image. Stored as hex to match filehash/odid.</comment>
         <sql>
 ALTER TABLE `media_image`
@@ -73,6 +82,9 @@ ALTER TABLE `media_image`
 
     <!-- ── media_file_version: whole-file writer facts ────────────────────── -->
     <changeSet id="v4-media-file-version-writer-facts" author="auto" dbms="mysql">
+        <preConditions onFail="MARK_RAN" onFailMessage="media_file_version.software already present — marking ran.">
+            <not><columnExists tableName="media_file_version" columnName="software"/></not>
+        </preConditions>
         <comment>EXIF writer facts of this byte-version (IFD0): software (the Original/Descendent signal), modify/digitized dates, xmpMM:History entry count.</comment>
         <sql>
 ALTER TABLE `media_file_version`
@@ -92,6 +104,9 @@ ALTER TABLE `media_file_version`
 
     <!-- ── media_file_version: classification + lineage columns ──────────── -->
     <changeSet id="v4-media-file-version-classification" author="auto" dbms="mysql">
+        <preConditions onFail="MARK_RAN" onFailMessage="media_file_version.invalid_reason already present — marking ran.">
+            <not><columnExists tableName="media_file_version" columnName="invalid_reason"/></not>
+        </preConditions>
         <comment>invalid_reason/invalid_note (persisted fault finding, D-18) and parent_evidence (lineage evidence kind). VARCHAR instead of MySQL ENUM so hbm2ddl=validate matches the @Enumerated(STRING) entity mapping.</comment>
         <sql>
 ALTER TABLE `media_file_version`
