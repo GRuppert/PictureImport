@@ -42,24 +42,31 @@ A **lineage cluster** = all versions sharing one image identity (`image.id` = od
 Observed distribution (parallel):
 - 251,977 single-version images (no lineage to infer).
 - **~56,300 multi-version images** (2→46,767 · 3→7,339 · 4→2,201 · 5–9→tiny) = the descendant working set.
-- **Degenerate outliers to quarantine:** one "image" with 14,457 versions, others at 170/164/51 — sentinel/empty mediaHash buckets (likely STRIPPED/empty content collapsing to one odid). Exclude clusters above a sanity cap (and known-empty sentinel odids) from auto-lineage → route to UNKNOWN/Step-3.
+- **Sentinel-odid buckets — never form lineage (confirmed 2026-06-19).** The mega-"images" are placeholder mediaHashes, not real clusters:
+  - `XXXXX…X` (+ type) = unhashable/invalid bucket: the 170 mp4 / 164 Sirona `.tif` / 51 Sony-Ericsson versions are **all already `invalid=1`** → R0 carries them to INVALID.
+  - `ZZZZZ…Z` (type `n/a`, 14,457 versions, **`invalid=0`**) = files with **no computed mediaHash** that passed as valid. No visual identity ⇒ not lineage-classifiable ⇒ **UNKNOWN**, plus a data-quality flag for Step-3 / a Step-1 follow-up (why no mediaHash? likely HEIC/unsupported on iPhone 5).
+  - **Rule:** cluster on *real* mediaHash only; exclude any sentinel odid (`X…`, `Z…`, EMPTYHASH-style) and any cluster above a sanity cap from auto-lineage.
+
+**Two distinct link types — do not conflate:**
+- **Sibling link** — `media_file.main_id` (self-ref to the "main") + shared `shotnumber`: the *same capture in different representations* — RAW+JPG, Live-Photo (still+video), in-camera-HDR brackets. Different mediaHash; **all siblings are ORIGINAL**.
+- **Version link** — `media_file_version.parent_id`: *same mediaHash, different bytes* (edit / re-save). Original → DESCENDENT.
+- Data note: the scan populated `shotnumber` (191,720) and `standalone` (181,733) but **left `main_id` NULL (0 rows)** — the sibling pointer is not wired yet, so Step 2 populates it. Sibling group = same **capture date + `shotnumber` + base filename**; **main = RAW > HDR > highest resolution** (`pixel_width × pixel_height`); others point at the main via `main_id` (`standalone=0`), lone files keep `standalone=1`.
 
 ## Trust tiers (seeded from DATA-02)
 
 Two owner-reviewed seed lists (config/table, not silently hardcoded):
 
-1. **`software` → {FIRMWARE, EDITOR, VIEWER, UNKNOWN}.** From the real distribution:
+1. **`software` → {FIRMWARE, EDITOR, UNKNOWN}.** From the real distribution:
    - FIRMWARE (Original signal): `ILCE-* v*` (Sony Alpha), `Digital Camera FinePix * Ver*` (Fuji), `DSC Firmware *`, phone build-IDs (`I8190N*`, `I9195I*`, `I9192*`), `Windows Phone`, bare iOS versions (`12.2`, `12.1.4`).
-   - EDITOR (Descendent signal): `* converter` (Nokia RAW-to-DNG), `Picasa *`, `ACD Systems *`.
-   - VIEWER (ambiguous — owner call whether it demotes): `Microsoft Windows Photo Viewer *`.
+   - EDITOR / non-camera (Descendent signal): `* converter` (Nokia RAW-to-DNG), `Picasa *`, `ACD Systems *`, `Microsoft Windows Photo Viewer *`. **A viewer is not a camera, so any version it wrote is a derived version** (owner decision 2026-06-19).
 2. **`make`/`model` → device trust tier.** Serial-writing brands (Sony, Fuji) rank higher than phones (no serial). 16,637 images have no make/model → lowest tier.
 
 ## Classification rules (ordered — each builds on the prior)
 
 - **R0 — carry Invalid.** `invalid=1` → `classification=INVALID` (reason already set in Step 1). 12,234 rows.
-- **R1 — lineage edges in real clusters.** For each non-degenerate multi-version cluster: choose the **root** = the version with FIRMWARE software AND make/model present AND not STRIPPED, tie-broken by earliest `exif_digitized_date` then `date_stored`. If exactly one such root exists, set the other versions' `parent_id = root`, `parent_evidence = HASH`, `classification = DESCENDENT`. No clear single firmware root → whole cluster stays UNKNOWN (Step 3).
-- **R2 — Originals.** A cluster root, or a singleton, with FIRMWARE software + make/model + not invalid → `classification = ORIGINAL`.
-- **R3 — Invalid propagation.** Descendants of an INVALID/STRIPPED root are flagged as needing a healthy alternative (likely a *derived query* rather than a stored flag — see open Q4).
+- **R1 — Originals & siblings.** Any FIRMWARE-written (camera/platform) version — singleton or in a cluster — with make/model present and not invalid → `classification = ORIGINAL`. Multiple firmware originals of one capture (RAW+JPG, Live Photo, in-camera HDR) stay ORIGINAL and are **sibling-linked via `main_id`** (group by capture date + `shotnumber` + base filename; main = RAW > HDR > highest resolution), never `parent_id`.
+- **R2 — Descendants.** An EDITOR-written (non-camera) version inside a real cluster that contains ≥1 firmware ORIGINAL → `parent_id` = a firmware original (tie-broken by earliest `exif_digitized_date` then `date_stored`), `parent_evidence = HASH`, `classification = DESCENDENT`. A cluster with **no** firmware original (all editor/unknown) → stays UNKNOWN for Step 3.
+- **R3 — Invalid propagation.** Descendants of an INVALID/STRIPPED root are surfaced as needing a healthy alternative via a *derived query* (no stored flag — see remaining Q1).
 - **R4 — Unknown (sticky).** Everything R0–R3 didn't decide stays UNKNOWN: no-provenance singletons (no make/model, EDITOR-only, or STRIPPED), degenerate buckets, ambiguous clusters. Recorded explicitly, queued for Step 3.
 
 ## Cross-drive healthy-alternative (backup readiness)
@@ -80,11 +87,19 @@ Read-only query per logical `media_file`: which byte-healthy (`invalid=0`) insta
 3. Build lineage clusters → R0…R4 as a sequence of JPQL/SQL UPDATEs (idempotent, decision-preserving).
 4. Validate counts on parallel; eyeball a sample of each bin; then run on the promoted production baseline.
 
-## Open questions / risks
+## Decisions (resolved 2026-06-19)
 
-1. **Degenerate odid buckets** (14,457-version cluster) — confirm they're empty/sentinel mediaHash and that they're already INVALID/STRIPPED; if not, decide handling. Must not pollute lineage.
-2. **Stored vs derived "Original".** Proposed: stored ENUM (CLS-04 needs persistent Unknown). Confirm.
-3. **Device-class exceptions** (in-camera HDR, iPhone Live Photo, iCloud "Optimize Storage", messenger re-encode) — legitimately produce multiple camera-authored byte versions of one image; the firmware-root rule mostly handles them, but they belong on the trust-tier review list.
-4. **"Rehoming candidate"** — stored flag on the instance/version, or a derived query? (Leaning derived.)
-5. **VIEWER software** (Windows Photo Viewer) — does its presence imply the bytes were rewritten (→ DESCENDENT) or just opened (→ ignore)? Conservative = treat as EDITOR. Owner call.
-6. **Promotion** — run Step 2 on parallel only, or first promote the parallel baseline onto a production schema? (Tracked in STATE.md caveats.)
+- **Q1 Sentinel buckets** — confirmed: `X…` odids are the already-`invalid` bucket; `Z…` (14,457, `invalid=0`) are files with no mediaHash. Cluster on real mediaHash only; sentinels never form lineage (see Lineage model).
+- **Q2 Stored classification** — YES, add the `classification` ENUM column (default UNKNOWN).
+- **Q5 Viewer software** — Windows Photo Viewer is not a camera ⇒ EDITOR ⇒ its versions are DESCENDENT.
+- **Q6 Where to run** — `pictureorganizer_parallel` (no prod promotion yet).
+- **Q3 Device-class multi-originals** (in-camera HDR, Live Photo, iCloud Optimize, messenger re-encode) — **all ORIGINAL**, and **sibling-linked via `main_id`/`shotnumber` (the RAW+JPG mechanism), NOT via `parent_id`** (owner decision 2026-06-19). Reserve `parent_id` for genuine edit/re-save lineage.
+- **Q7 HEIC / no-mediaHash (`Z…`) files** — **left out for now**; HEIC is unsupported, so these stay UNKNOWN and are not investigated this step.
+- **Q4 "Rehoming candidate"** — **derived query, no column** (join over `invalid` + cross-drive availability). Computed at Step-3 time; nothing to keep in sync.
+- **Q8 Sibling link** — **Step 2 populates `main_id`** (currently 0 rows). Sibling group = same **capture date + `shotnumber` + base filename**. The **main = best version: RAW if present, else HDR, else highest resolution** (`pixel_width × pixel_height`); the rest point at it via `main_id`, `standalone=0`. Lone files keep `standalone=1`.
+
+## Open questions / risks (remaining)
+
+- **HDR detection signal (implementation detail, non-blocking).** The main-selection rule ranks HDR above plain JPG, but the scan has no explicit "is HDR" flag. Need to pick the signal (EXIF scene-type / `software` marker / filename pattern) when implementing R1; until then the rule degrades to RAW → highest-resolution.
+
+*(All prior owner questions resolved 2026-06-19.)*
