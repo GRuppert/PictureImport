@@ -29,17 +29,8 @@ public class MediaTest {
     @Before
     public void switchToTestDB() throws IOException {
         JPAConnection.setMode(JPAConnection.DBMode.TEST);
-        EntityManager entityManager = JPAConnection.getInstance().getEntityManager();
-        // TEST mode is the in-memory H2 unit (default schema): truncate unqualified,
-        // with referential integrity off — media_file <-> media_file_version FKs are circular.
-        entityManager.createNativeQuery("SET REFERENTIAL_INTEGRITY FALSE").executeUpdate();
-        entityManager.createNativeQuery("TRUNCATE TABLE media_file_instance").executeUpdate();
-        entityManager.createNativeQuery("TRUNCATE TABLE media_image").executeUpdate();
-        entityManager.createNativeQuery("TRUNCATE TABLE media_file_version").executeUpdate();
-        entityManager.createNativeQuery("TRUNCATE TABLE media_file").executeUpdate();
-        entityManager.createNativeQuery("TRUNCATE TABLE image").executeUpdate();
-        entityManager.createNativeQuery("TRUNCATE TABLE folder").executeUpdate();
-        entityManager.createNativeQuery("SET REFERENTIAL_INTEGRITY TRUE").executeUpdate();
+        // TEST mode is a real MySQL schema built by Liquibase — empty it before each test.
+        JPAConnection.truncateTestTables();
         tmpdir = Files.createTempDirectory("JavaUnitTest");
         File file = new File(this.getClass().getClassLoader().getResource("RAWJPG").getFile());
         for (File testFile : file.listFiles()) {

@@ -5,6 +5,15 @@ import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.EntityTransaction;
 import jakarta.persistence.Persistence;
 
+import liquibase.Contexts;
+import liquibase.LabelExpression;
+import liquibase.Liquibase;
+import liquibase.database.Database;
+import liquibase.database.DatabaseFactory;
+import liquibase.database.jvm.JdbcConnection;
+import liquibase.exception.LiquibaseException;
+import liquibase.resource.ClassLoaderResourceAccessor;
+
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -34,8 +43,10 @@ public class JPAConnection {
 
     /**
      * Schema name for the current mode. Override with {@code -Dporg.db.schema=<name>}
-     * to point at a throwaway database (e.g. a test run that must not touch prod);
-     * otherwise {@code devpictureorganizer} in DEV, else {@code pictureorganizer}.
+     * to point at a throwaway database (e.g. a parallel scan that must not touch prod);
+     * otherwise {@code pictureorganizer} (PROD), {@code devpictureorganizer} (DEV) or
+     * {@code pictureorganizer_test} (TEST — a real MySQL schema the test suite drops and
+     * rebuilds from the Liquibase changelog).
      *
      * <p>The override is restricted to {@code [A-Za-z0-9_]} because the name is
      * concatenated into the {@code CREATE DATABASE} statement.
@@ -49,7 +60,11 @@ public class JPAConnection {
                         "porg.db.schema must match [A-Za-z0-9_]+, got: " + override);
             return name;
         }
-        return (isDev() ? "dev" : "") + "pictureorganizer";
+        return switch (mode) {
+            case DEV -> "devpictureorganizer";
+            case TEST -> "pictureorganizer_test";
+            case PROD -> "pictureorganizer";
+        };
     }
 
     private static String mysqlUrl() {
@@ -64,42 +79,118 @@ public class JPAConnection {
     }
 
     private JPAConnection() {
+        // Both TEST and PROD/DEV use the mysql-picture unit (hbm2ddl=validate). In TEST we
+        // first ensure the throwaway schema exists (built by Liquibase) and empty it, so each
+        // freshly-built factory starts clean — the create-drop semantics the tests rely on.
         if (mode == DBMode.TEST) {
-            // H2 in-memory DB — Hibernate generates schema from entity annotations (create-drop)
-            factory = Persistence.createEntityManagerFactory("h2-picture");
-        } else {
-            Map<String, String> properties = new HashMap<>();
-            properties.put("jakarta.persistence.jdbc.url", mysqlUrl());
-            factory = Persistence.createEntityManagerFactory("mysql-picture", properties);
+            truncateTestTables();
         }
+        Map<String, String> properties = new HashMap<>();
+        properties.put("jakarta.persistence.jdbc.url", mysqlUrl());
+        factory = Persistence.createEntityManagerFactory("mysql-picture", properties);
     }
 
+    /** Liquibase changelog (classpath) — the single source of truth for the schema. */
+    private static final String CHANGELOG = "db/changelog/db.changelog-master.xml";
+
+    /** Application tables, child-before-parent for clean truncation. */
+    private static final String[] APP_TABLES = {
+            "media_file_instance", "media_image", "media_file_version",
+            "media_file", "image", "folder", "media_directory", "drive"
+    };
+
     /**
-     * One-command setup for a fresh PC (PROD/DEV mode only — TEST/H2 self-creates):
-     * creates the MySQL database with the case-sensitive collation if absent, then
-     * builds/upgrades all tables from the current entity model (V4 columns included)
-     * via a throwaway {@code hbm2ddl=update} factory. Idempotent — safe to re-run.
+     * One-command setup for a fresh PC: creates the MySQL database with the case-sensitive
+     * collation if absent, then creates/upgrades the schema by running the Liquibase
+     * changelog. Idempotent — safe to re-run (already-applied changesets are skipped).
      *
-     * <p>Run this once before the first scan; the normal {@link #getInstance()}
-     * factory stays on {@code validate}.
+     * <p>Liquibase is the single source of truth for the schema; Hibernate is never allowed
+     * to emit DDL (the {@link #getInstance()} factory stays on {@code validate}, which checks
+     * the entity model against the Liquibase schema). In TEST mode this prepares the
+     * throwaway test schema instead of prod.
      */
     public static void bootstrapSchema() {
         if (mode == DBMode.TEST) {
-            return; // H2 generates its own schema (create-drop)
+            ensureTestSchemaReady();
+            return;
         }
         ensureDatabaseExists();
-        Map<String, String> properties = new HashMap<>();
-        properties.put("jakarta.persistence.jdbc.url", mysqlUrl());
-        properties.put("hibernate.hbm2ddl.auto", "update");
-        EntityManagerFactory bootstrap = Persistence.createEntityManagerFactory("mysql-picture", properties);
-        // Schema export runs during factory init; opening + closing an EM forces it.
-        bootstrap.createEntityManager().close();
-        bootstrap.close();
+        runLiquibaseUpdate();
+    }
+
+    /** Runs the Liquibase changelog against the current schema (create + upgrade). */
+    private static void runLiquibaseUpdate() {
+        try (Connection c = DriverManager.getConnection(mysqlUrl(), MYSQL_USER, MYSQL_PASSWORD)) {
+            Database database = DatabaseFactory.getInstance()
+                    .findCorrectDatabaseImplementation(new JdbcConnection(c));
+            try (Liquibase liquibase =
+                         new Liquibase(CHANGELOG, new ClassLoaderResourceAccessor(), database)) {
+                liquibase.update(new Contexts(), new LabelExpression());
+            }
+        } catch (SQLException | LiquibaseException e) {
+            throw new RuntimeException("Liquibase schema update failed for " + schemaName(), e);
+        }
+    }
+
+    // ── TEST-schema lifecycle (real MySQL, schema from Liquibase) ─────────────────────
+
+    private static boolean testSchemaPrepared = false;
+
+    /**
+     * First TEST use per JVM: drop any stale test schema and rebuild it from the Liquibase
+     * changelog, so it always matches the current changelog (no checksum drift from a
+     * lingering schema). Idempotent afterwards.
+     */
+    private static void ensureTestSchemaReady() {
+        if (testSchemaPrepared) return;
+        assertTestSchema();
+        dropTestDatabase();
+        ensureDatabaseExists();
+        runLiquibaseUpdate();
+        testSchemaPrepared = true;
+    }
+
+    /**
+     * Empties every application table in the test schema (FK checks off — the
+     * media_file ⇄ media_file_version FKs are circular). Ensures the schema exists first.
+     * Mirrors H2 create-drop's "fresh schema per factory" so tests start from empty.
+     */
+    public static void truncateTestTables() {
+        ensureTestSchemaReady();
+        try (Connection c = DriverManager.getConnection(mysqlUrl(), MYSQL_USER, MYSQL_PASSWORD);
+             Statement s = c.createStatement()) {
+            s.execute("SET FOREIGN_KEY_CHECKS = 0");
+            for (String t : APP_TABLES) s.executeUpdate("TRUNCATE TABLE `" + t + "`");
+            s.execute("SET FOREIGN_KEY_CHECKS = 1");
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not truncate test schema " + schemaName(), e);
+        }
+    }
+
+    /** Drops the test database (DROP DATABASE IF EXISTS). Guarded to TEST schemas only. */
+    private static void dropTestDatabase() {
+        assertTestSchema();
+        String serverUrl = MYSQL_SERVER + MYSQL_PARAMS;
+        try (Connection c = DriverManager.getConnection(serverUrl, MYSQL_USER, MYSQL_PASSWORD);
+             Statement s = c.createStatement()) {
+            s.executeUpdate("DROP DATABASE IF EXISTS `" + schemaName() + "`");
+        } catch (SQLException e) {
+            throw new RuntimeException("Could not drop test database " + schemaName(), e);
+        }
+    }
+
+    /** Safety net: destructive helpers (drop/truncate) must only ever touch a TEST schema. */
+    private static void assertTestSchema() {
+        if (mode != DBMode.TEST)
+            throw new IllegalStateException("Destructive test-schema op requested outside TEST mode");
+        String s = schemaName();
+        if (s.equals("pictureorganizer") || s.equals("devpictureorganizer"))
+            throw new IllegalStateException("Refusing destructive op on non-test schema: " + s);
     }
 
     /** {@code CREATE DATABASE IF NOT EXISTS} with the case-sensitive collation, via a
-     *  raw server connection (Hibernate can create tables but not the database itself,
-     *  and the collation must be set at database-creation time so tables inherit it). */
+     *  raw server connection (Hibernate/Liquibase can create tables but not the database
+     *  itself, and the collation must be set at database-creation time so tables inherit it). */
     private static void ensureDatabaseExists() {
         String serverUrl = MYSQL_SERVER + MYSQL_PARAMS;
         try (Connection c = DriverManager.getConnection(serverUrl, MYSQL_USER, MYSQL_PASSWORD);

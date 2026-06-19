@@ -250,6 +250,13 @@
             <artifactId>mysql-connector-java</artifactId>
             <version>8.0.33</version>
         </dependency>
+        <!-- Schema = single source of truth. JPAConnection.bootstrapSchema() runs the
+             Liquibase changelog at runtime; Hibernate stays on hbm2ddl=validate. -->
+        <dependency>
+            <groupId>org.liquibase</groupId>
+            <artifactId>liquibase-core</artifactId>
+            <version>4.26.0</version>
+        </dependency>
 
         <dependency>
             <groupId>org.modelmapper</groupId>
