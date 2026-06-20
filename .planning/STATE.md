@@ -22,7 +22,11 @@
 
 **Step 1 (One-pass digest) — BUILT & EXECUTED.** `BaselineScan` scanned both production drives (D: 628,658 + E: 500,053) into the throwaway schema **`pictureorganizer_parallel`** — 1,128,568 instances / 391,265 unique contents, 0 errors. This run doubles as the deferred **DATA-* data-state audit**; findings in `DATA-STATE-AUDIT.md`. `xmp_history_count` deliberately left NULL (deferred); `parent_evidence`/`parent_id` empty by design (lineage is Step 2/3, not the digest).
 
-**Now at: the Step 1 → Step 2 boundary.** The DB holds every signal Steps 2–3 need; no further file I/O required.
+**Step 2 (auto-classification) — IN PROGRESS** (DB-only, against `pictureorganizer_parallel`).
+- V6 Liquibase migration shipped: `media_file_version.classification` ENUM-as-varchar(16), default UNKNOWN (commit on `claude1`); applied to parallel (391,265 rows → UNKNOWN).
+- **R0 done:** 12,234 `invalid=1` rows set to INVALID (379,031 still UNKNOWN).
+- **Trust-tier seed lists built** → `.planning/STEP2-trust-tiers.md` — **awaiting owner sign-off** on 4 questions (esp. the EDITOR set). Design pivot: EDITOR list is authoritative; non-editor + camera make/model ⇒ ORIGINAL-eligible.
+- **Next:** owner confirms EDITOR set → then R1 (Originals + sibling `main_id` wiring: RAW>HDR>highest-res) and R2 (descendant `parent_id` edges for editor-written versions). Full plan: `STEP2-auto-classification.md`.
 
 ### Caveats / not-yet-done
 - The baseline ran into the **throwaway `pictureorganizer_parallel`**, not prod. Prod (`pictureorganizer`) is older import-orchestrator data and has NOT received the baseline scan. Promoting parallel → "the" production baseline is its own decision/step.
