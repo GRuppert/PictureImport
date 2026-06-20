@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.26.xsd">
+
+    <!--
+        V6 — Step 2 auto-classification: the 4-bin classification column (2026-06-19)
+        Design: .planning/STEP2-auto-classification.md
+        MySQL-only (dbms="mysql") — tests/bootstrap apply it via the changelog.
+
+        Adds media_file_version.classification (ORIGINAL / DESCENDENT / INVALID / UNKNOWN).
+        Default UNKNOWN makes "not yet decided" an explicit, persistent state (CLS-04),
+        distinct from "not yet processed". varchar(16) — NOT a MySQL ENUM — so
+        hbm2ddl=validate matches the @Enumerated(STRING) Classification field on the entity
+        (same convention as invalid_reason / parent_evidence in V4). Existing rows backfill
+        to UNKNOWN via the column default. Idempotent (not columnExists -> MARK_RAN).
+    -->
+
+    <changeSet id="v6-mfv-classification" author="auto" dbms="mysql">
+        <preConditions onFail="MARK_RAN" onFailMessage="media_file_version.classification already present — marking ran.">
+            <not><columnExists tableName="media_file_version" columnName="classification"/></not>
+        </preConditions>
+        <comment>4-bin classification (Original/Descendent/Invalid/Unknown), NOT NULL default UNKNOWN. Matches @Enumerated(STRING) Classification on MediaFileVersion.</comment>
+        <sql>
+ALTER TABLE `media_file_version`
+  ADD COLUMN `classification` varchar(16) NOT NULL DEFAULT 'UNKNOWN';
+        </sql>
+        <rollback>
+ALTER TABLE `media_file_version` DROP COLUMN `classification`;
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

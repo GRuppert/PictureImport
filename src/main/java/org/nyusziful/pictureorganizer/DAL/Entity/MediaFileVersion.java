@@ -71,6 +71,11 @@ public class MediaFileVersion extends TrackingEntity {
     @Column(name = "parent_evidence", length = 16)
     private ParentEvidence parentEvidence;
 
+    /** Four-bin baseline classification (Step 2). Default UNKNOWN = not yet decided (CLS-04). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "classification", length = 16, nullable = false)
+    private Classification classification = Classification.UNKNOWN;
+
     // Whole-file writer facts of this byte-version (IFD0) — NULL = not extracted.
     @Column(name = "software", length = 128)
     private String software;
@@ -188,6 +193,14 @@ public class MediaFileVersion extends TrackingEntity {
 
     public void setParentEvidence(ParentEvidence parentEvidence) {
         this.parentEvidence = parentEvidence;
+    }
+
+    public Classification getClassification() {
+        return classification;
+    }
+
+    public void setClassification(Classification classification) {
+        this.classification = classification;
     }
 
     public String getSoftware() {
