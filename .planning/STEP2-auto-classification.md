@@ -15,13 +15,18 @@
 - **pHash is a proposer only**, never a classifier (pitfalls research).
 - **Idempotent & decision-preserving.** Re-runnable; only promotes `UNKNOWN → decided`; never overwrites a row a human decided (guard on `parent_evidence = MANUAL` / a manual marker).
 
-## Schema addition (one small migration — Liquibase V6)
+## Schema additions (Liquibase V6 + V7)
 
 The 4 bins need an explicit home so UNKNOWN is persistent (CLS-04). Invalid already lives in `invalid`/`invalid_reason`; Original/Descendent/Unknown otherwise have no column.
 
-- `classification` ENUM(`ORIGINAL`,`DESCENDENT`,`INVALID`,`UNKNOWN`) NOT NULL DEFAULT `UNKNOWN` on `media_file_version`.
+- **V6** — `classification` varchar(16) NOT NULL DEFAULT `UNKNOWN` on `media_file_version` (`@Enumerated(STRING)` Classification). *Applied.*
+- **V7** — the **confidence axis** (trust over coverage; see `STEP2-trust-tiers.md`):
+  - `classification_confidence` varchar(16) NULL — `HIGH`/`MEDIUM`/`LOW`; NULL = not yet assessed. Only HIGH originals are backup anchors.
+  - `classification_evidence` varchar(255) NULL — CSV of evidence codes (`FIRMWARE,CAMERA,DATES_CONSISTENT,RAW` | `EDITOR,TIMESHIFT_DST,TIMESHIFT_SYNC,MODIFY_NE_ORIGINAL,XMP_HISTORY,ORIENTATION` | `HAS_PARENT,ORPHAN`) — the audit trail for each UPDATE.
 - (`parent_id`, `parent_evidence` already exist for the lineage edge.)
-- Ships as **V6 in the now-single-source Liquibase changelog** — `mvn liquibase:update` applies it to parallel and prod alike; entity gets the `@Enumerated(STRING)` field so `validate` matches.
+- Both ship in the single-source Liquibase changelog — `mvn liquibase:update` applies V6+V7 to parallel and prod alike; entity gets the `@Enumerated(STRING)` fields so `validate` matches.
+
+> **ORIGINAL = byte-identical to the device file (D-09).** Any post-capture edit — including a pure timestamp change — is a DESCENDENT. The known-modification clues (`STEP2-known-modifications.md`) are the content/metadata lens on this; the EDITOR list is the software-string lens. Confidence is *how sure we are*, never a loosening of this rule.
 
 ## Inputs (all populated by Step 1)
 
@@ -58,14 +63,18 @@ Two owner-reviewed seed lists (config/table, not silently hardcoded):
 
 1. **`software` → {FIRMWARE, EDITOR, UNKNOWN}.** From the real distribution:
    - FIRMWARE (Original signal): `ILCE-* v*` (Sony Alpha), `Digital Camera FinePix * Ver*` (Fuji), `DSC Firmware *`, phone build-IDs (`I8190N*`, `I9195I*`, `I9192*`), `Windows Phone`, bare iOS versions (`12.2`, `12.1.4`).
-   - EDITOR / non-camera (Descendent signal): `* converter` (Nokia RAW-to-DNG), `Picasa *`, `ACD Systems *`, `Microsoft Windows Photo Viewer *`. **A viewer is not a camera, so any version it wrote is a derived version** (owner decision 2026-06-19).
+   - EDITOR / non-camera (Descendent signal): `Image Data Converter *` (Sony RAW converter), `Picasa *`, `ACD Systems *`, `Microsoft Windows Photo Viewer *`. **A viewer is not a camera, so any version it wrote is a derived version** (owner decision 2026-06-19). **Exception — `Nokia RAW-to-DNG converter` is NOT an editor**: it is the Lumia's original RAW deliverable ⇒ ORIGINAL-producing (owner decision 2026-06-20). So don't blanket-match `*converter`.
 2. **`make`/`model` → device trust tier.** Serial-writing brands (Sony, Fuji) rank higher than phones (no serial). 16,637 images have no make/model → lowest tier.
 
 ## Classification rules (ordered — each builds on the prior)
 
+Each rule also sets `classification_confidence` + appends `classification_evidence` codes (V7).
+
 - **R0 — carry Invalid.** `invalid=1` → `classification=INVALID` (reason already set in Step 1). 12,234 rows.
-- **R1 — Originals & siblings.** Any FIRMWARE-written (camera/platform) version — singleton or in a cluster — with make/model present and not invalid → `classification = ORIGINAL`. Multiple firmware originals of one capture (RAW+JPG, Live Photo, in-camera HDR) stay ORIGINAL and are **sibling-linked via `main_id`** (group by capture date + `shotnumber` + base filename; main = RAW > HDR > highest resolution), never `parent_id`.
-- **R2 — Descendants.** An EDITOR-written (non-camera) version inside a real cluster that contains ≥1 firmware ORIGINAL → `parent_id` = a firmware original (tie-broken by earliest `exif_digitized_date` then `date_stored`), `parent_evidence = HASH`, `classification = DESCENDENT`. A cluster with **no** firmware original (all editor/unknown) → stays UNKNOWN for Step 3.
+- **R1 — Originals & siblings.** A FIRMWARE-written version (software ∉ EDITOR) with make/model present, not invalid, **and no touch-evidence** → `classification = ORIGINAL`. Confidence = **HIGH** when EXIF dates are present & consistent (`DATES_CONSISTENT`), else **MEDIUM** (date missing); evidence `FIRMWARE,CAMERA[,DATES_CONSISTENT][,RAW]`. Multiple firmware originals of one capture (RAW+JPG, Live Photo, in-camera HDR) stay ORIGINAL and are **sibling-linked via `main_id`** (group by capture date + `shotnumber` + base filename; main = RAW > HDR > highest resolution), never `parent_id`.
+- **R1-video — video originals (format-aware).** Video is rarely edited and its provenance signals are split by container: MP4/3GP get a **real odid** but no make/model/software/dates; MOV/AVI/MPG/MTS get **no odid (sentinel)** but usually carry make/model. So **do not gate video on `camera_make`** — a valid video with **real odid OR make/model** ⇒ `classification = ORIGINAL` (evidence `VIDEO_REALHASH` / `VIDEO_CAMERA`). Only damaged ones (R0) stay INVALID; any with an edit signal go DESCENDENT. Recovers ~13,766 versions that the image-gate wrongly left UNKNOWN.
+- **R1b — Time-shift / touch demotion (D-09).** A version that would otherwise be R1-ORIGINAL but shows a touch signal — `exif_modify_date`≠`date_taken` (whole-hour → `TIMESHIFT_DST`, minute → `TIMESHIFT_SYNC`), `xmp_history_count>0` (`XMP_HISTORY`), or an orientation-flip (`ORIENTATION`) — is a **DESCENDENT**, not a low-confidence original. Persist the offset in `image.date_corrected`.
+- **R2 — Descendants.** An EDITOR-written (non-camera) version, or an R1b-demoted version, inside a real cluster that contains ≥1 firmware ORIGINAL → `parent_id` = a firmware original (tie-broken by earliest `exif_digitized_date` then `date_stored`), `parent_evidence = HASH`, `classification = DESCENDENT`, evidence `…,HAS_PARENT`. A cluster with **no** firmware original (all editor/unknown) → DESCENDENT with `ORPHAN` (parent not in our data — still back it up) when the touch-evidence is positive, else UNKNOWN for Step 3.
 - **R3 — Invalid propagation.** Descendants of an INVALID/STRIPPED root are surfaced as needing a healthy alternative via a *derived query* (no stored flag — see remaining Q1).
 - **R4 — Unknown (sticky).** Everything R0–R3 didn't decide stays UNKNOWN: no-provenance singletons (no make/model, EDITOR-only, or STRIPPED), degenerate buckets, ambiguous clusters. Recorded explicitly, queued for Step 3.
 
@@ -100,6 +109,11 @@ Read-only query per logical `media_file`: which byte-healthy (`invalid=0`) insta
 
 ## Open questions / risks (remaining)
 
+- **MOV-family sentinel hash (scan follow-up).** MOV (8,133), MTS, AVI, MPG all get a **sentinel
+  odid** — the scan's hasher produced no real mediaHash for these containers, while MP4/3GP hash
+  fine. Not blocking (R1-video classifies them via make/model), but it means no visual dedup/lineage
+  for ~8,300 video versions. Investigate whether the hasher can support the QuickTime/MPEG-TS
+  containers, or accept as a permanent limitation.
 - **HDR detection signal (implementation detail, non-blocking).** The main-selection rule ranks HDR above plain JPG, but the scan has no explicit "is HDR" flag. Need to pick the signal (EXIF scene-type / `software` marker / filename pattern) when implementing R1; until then the rule degrades to RAW → highest-resolution.
 
 *(All prior owner questions resolved 2026-06-19.)*

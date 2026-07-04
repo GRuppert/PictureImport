@@ -3,6 +3,25 @@
 **Drafted:** 2026-06-20, from `pictureorganizer_parallel` (391,265 versions).
 **Purpose:** the human gate before the R1/R2 classifying UPDATEs. Lock the EDITOR set and the device tiers; everything else follows by rule.
 
+## ORIGINAL = byte-identical to the device file (= D-09)
+
+An ORIGINAL is the version **byte-identical to how it left the imaging device.** ANY post-capture
+edit makes the version a DESCENDENT — including pure timestamp changes. The editor-list rule below
+is the *software-string* lens on this; the owner's **known-modification clues** (see
+`STEP2-known-modifications.md`) are the complementary content/metadata lens. Both feed the same
+goal: only trust a version as ORIGINAL when nothing says it was touched.
+
+Detection clues that demote to DESCENDENT (not derivable from software alone):
+- **Time shift** — whole-hour offset (DST) or minute-level (multi-camera sync). Store the offset
+  in `image.date_corrected`; classify the version DESCENDENT.
+- **Orientation-flag flip** — single-byte change, same pixels; easy to miss, still a DESCENDENT.
+- **Metadata-only** edits (title/description/rating), **pixel edits** (contrast/brightness/WB).
+- **RAW** files are mostly untouched ⇒ strong ORIGINAL prior, but a RAW showing any clue above
+  is still a DESCENDENT.
+- **Panorama / stitched composite** ⇒ a *new* ORIGINAL with **multiple parents**. The schema is
+  single-parent (`parent_id` `@ManyToOne`), so N-parent lineage is an **open gap — deferred**
+  (classify composite ORIGINAL with NULL parent + note, or add a `version_parents` table later).
+
 ## Design: editor-list is authoritative (inverted rule)
 
 Enumerating *firmware* is a losing game — 261 distinct software strings, most are bland camera version markers (`Ver.1.0`, `805234`, `Optio S V1.00`, phone build-IDs). Enumerating *editors* is small and stable.
@@ -17,7 +36,6 @@ Confirmed from the data (matched + promoted from the UNKNOWN tail):
 
 | editor (match) | versions | note |
 |---|---|---|
-| `Nokia RAW-to-DNG converter%` | 3,955 | RAW→DNG conversion |
 | `Microsoft Windows Photo Viewer%` | ~5,040 | owner decision: viewer = not a camera |
 | `Microsoft Windows Photo Gallery%` | 154 | **add** |
 | `Windows Photo Editor%` | 64 | **add** |
@@ -33,6 +51,13 @@ Confirmed from the data (matched + promoted from the UNKNOWN tail):
 | `GIMP%`, `IrfanView%`, `XnView%`, `Google`, `Snapseed%` | small | |
 
 → **Owner: confirm this list / add or remove any.** Everything here demotes a version to DESCENDENT (when it sits in a cluster with a camera-authored original).
+
+> **NOT an editor: `Nokia RAW-to-DNG converter%` (3,955 versions).** Owner decision 2026-06-20:
+> the Nokia Lumia delivered its RAW *as* this converter's DNG — the `.dng` is the phone's original
+> RAW deliverable (its proprietary source raw was never on disk). Treat as **ORIGINAL-producing
+> (firmware-equivalent)**, not an edit. Note `Image Data Converter%` (Sony) *stays* an editor —
+> so a blanket `*converter` match is wrong; match the two by name. (Empirically: with Nokia removed,
+> DNG → 3,955 ORIGINAL / 2 DESCENDENT.)
 
 ## UNKNOWN tail (106 strings, 11,608 versions) — disposition
 
@@ -53,11 +78,34 @@ The only UNKNOWN-tail entries that should be EDITOR are the ones promoted into t
 
 `make/model` is the primary provenance signal; `camera_serial` (T1 only) is a tie-breaker / future per-device-tier refinement. T3 versions with no other signal stay UNKNOWN.
 
-## How the tiers feed R1/R2
+## Two-axis output: classification + confidence + evidence (V7)
 
-- **ORIGINAL** ⇐ software ∉ EDITOR set AND make/model present (T1/T2). T1 outranks T2 when choosing the canonical original in a cluster.
-- **DESCENDENT** ⇐ software ∈ EDITOR set, inside a cluster that has ≥1 camera-authored original.
+Each version carries the 4-bin `classification` **plus** a `classification_confidence`
+(HIGH/MEDIUM/LOW, NULL = not assessed) **plus** a `classification_evidence` CSV of codes.
+Confidence governs whether we *trust the row enough to act on it* (only HIGH originals are
+backup anchors); it does **not** relax the definition of ORIGINAL. Unproven rows stay UNKNOWN
+rather than being guessed into ORIGINAL — that is how "trust over coverage" is enforced.
+
+**Signal → outcome** (each signal contributes an evidence code):
+
+| signal (real column) | ORIGINAL-consistent | DESCENDENT (positive touch) |
+|---|---|---|
+| `software` | ∉ EDITOR (or NULL) → `FIRMWARE` | ∈ EDITOR → `EDITOR` |
+| `image.camera_make/model` (+`camera_serial`) | present → `CAMERA` (T1 serial > T2) | absent ⇒ UNKNOWN, not descendant |
+| `exif_modify_date`/`exif_digitized_date` vs `image.date_taken` | present & equal → `DATES_CONSISTENT` | whole-hour Δ → `TIMESHIFT_DST`; minute Δ → `TIMESHIFT_SYNC`; modify>orig → `MODIFY_NE_ORIGINAL` |
+| `xmp_history_count` | null/0 | >0 → `XMP_HISTORY` |
+| orientation-flip signature | — | single-byte flip → `ORIENTATION` |
+| RAW format | → `RAW` (priority within cluster) | — |
+| parent availability | — | `HAS_PARENT` (cleaner original in cluster) / `ORPHAN` (only copy we hold) |
+
+**Confidence assignment:**
+- **ORIGINAL / HIGH** ⇐ `CAMERA` + `FIRMWARE` + `DATES_CONSISTENT` + no edit markers (RAW boosts cluster priority). Trustworthy backup anchors.
+- **ORIGINAL / MEDIUM** ⇐ `CAMERA` + `FIRMWARE` but a corroborating date is missing (plausible, not provable).
+- **DESCENDENT** ⇐ any positive touch-evidence above; `evidence` records why + `HAS_PARENT`/`ORPHAN`. Wire `parent_id` only when a firmware original exists in the same real-mediaHash cluster.
 - **UNKNOWN** ⇐ T3 / no make/model / no usable signal / ambiguous cluster.
+
+Note: a **single version** does not by itself make a row ORIGINAL (D-09) — it drives the
+`ORPHAN` vs `HAS_PARENT` flag and cluster tie-breaking, nothing more.
 
 ## Open items for owner
 

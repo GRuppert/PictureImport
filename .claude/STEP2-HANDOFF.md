@@ -1,0 +1,94 @@
+# Handoff — Step 2 auto-classification (branch `claude1`)
+
+*Read this first on resume. Active as of 2026-06-20. **Nothing committed or pushed this session.***
+*Authoritative docs: `.planning/STEP2-auto-classification.md` (executable plan),
+`STEP2-trust-tiers.md` (seed lists), `STEP2-known-modifications.md` (human input),
+`STEP2-rule-analysis.md` (empirical findings), `STEP2-classification-queries.md` (the
+deterministic ordered SQL).*
+
+## Where we are
+
+Project = baseline-backup: classify every version ORIGINAL/DESCENDENT/INVALID/UNKNOWN so a
+trustworthy backup is possible. Working **DB-only** against the throwaway schema
+**`pictureorganizer_parallel`** (the executed Step-1 scan; 391,265 versions / 308,301 images).
+Prod `pictureorganizer` is OLD data — don't touch.
+
+This session was **design + empirical validation**, no DB mutation and no commit. The 4-bin
+classifier is fully specified and validated against the data; it has **not been applied** yet.
+
+## Uncommitted work this session (all on `claude1`)
+
+**Code (compiles, `mvn -q compile` clean):**
+- `v7-classification-confidence.xml` + included in `db.changelog-master.xml` — adds
+  `classification_confidence` (varchar16, null) + `classification_evidence` (varchar255, null).
+- `ClassificationConfidence.java` (HIGH/MEDIUM/LOW) + two `@Enumerated(STRING)`/String fields
+  + getters/setters on `MediaFileVersion`.
+
+**Planning docs (new):** `STEP2-known-modifications.md`, `STEP2-rule-analysis.md`,
+`STEP2-classification-queries.md`.
+**Planning docs (edited):** `STEP2-trust-tiers.md`, `STEP2-auto-classification.md`.
+
+## Key decisions / corrections made this session
+
+1. **Two-axis output (V7):** classification + confidence (HIGH/MEDIUM/LOW, null=not assessed) +
+   evidence (CSV codes). Trust over coverage — only HIGH originals are backup anchors; unproven
+   stays UNKNOWN. *Columns added, not yet populated.*
+2. **D-09 reaffirmed:** ORIGINAL = byte-identical to the device file. **Any time shift (DST or
+   minute-sync) ⇒ DESCENDENT**; the offset is stored in `image.date_corrected`. Confidence is how
+   sure we are, never a loosening of this.
+3. **Nokia RAW-to-DNG converter = ORIGINAL-producing, NOT an editor** (it's the Lumia's RAW
+   deliverable). Removed from EDITOR set. Sony `Image Data Converter` *stays* editor → no blanket
+   `*converter` match. (DNG → 3,955 ORIGINAL / 2 DESCENDENT.)
+4. **Video rule (R1-video):** do NOT gate video on `camera_make`. Valid video with
+   `real_odid OR make/model` ⇒ ORIGINAL. Recovers ~13,766 (MOV 8,131 / MP4 5,219 / MTS / AVI / 3GP).
+5. **ORIGINAL gate = real mediaHash, NOT `camera_make`** (which is spuriously filled even on
+   PDFs/spreadsheets). **Non-media (GPX/PDF/office) = ignore** (owner).
+
+## ⚠️ Signals that are DEAD/unusable in this scan (rule-analysis.md)
+
+- `xmp_history_count` — 100% NULL (import-populated later, **by design** — not a defect).
+- `image.date_taken` — 100% NULL; it is a **DERIVED OUTPUT** (the date we learn once the original
+  is found), **not an input** signal. Don't score it as missing input.
+- `image.date_corrected` — empty *target* column (fine).
+- `image.orientation` — 100% NULL; orientation lives on **`media_image.orientation`** (91.6%).
+- **No THMB rows** — only MAIN; thumbnail-vs-main trick dead.
+- Usable temporal signal = **`exif_modify_date <> exif_digitized_date`** (both on the version):
+  33,399 differ; 23,841 of those are NOT editor-software (the workhorse, mostly disjoint from the
+  editor list). DST whole-hour is ~nonexistent here (13 rows).
+- **RAW DST blind spot:** uniform DST shifts on ARW are invisible (modify==digitized; no same-odid
+  date variance; RAW/JPG never share odid — it's a byte hash). Needs the sibling link or
+  `xmp_history_count`.
+
+## Current assumed 4-bin breakdown (live signals, validated)
+
+RAW (ARW+NEF+Nokia DNG ≈ 134k) ~100% ORIGINAL · video ≈ 13.8k ORIGINAL · JPG 237k =
+79% ORIG / 15% DESC / 5% INVALID · PNG+GIF (5,818) UNKNOWN · non-media ignored. Full table in
+`STEP2-rule-analysis.md`; the exact ordered SQL is `STEP2-classification-queries.md`.
+
+## Next actions (resume here)
+
+1. **Owner sign-offs still open:** confirm video rule; **orphan-descendant / orphan-DNG** — treat
+   as ORIGINAL-equivalent for backup when no parent exists in the library? confirm EDITOR remainder.
+2. **Apply V7** to parallel: `mvn liquibase:update -Dliquibase.url=...parallel...` (additive, idempotent).
+3. **Build sibling/`main_id` grouping** (currently 0 rows) — needed for sibling links AND for the
+   only viable RAW-DST detector (ARW vs its JPG sibling by shotnumber+capture+basename).
+4. **Apply the classifier** (single-pass UPDATE in classification-queries.md), then add the V7
+   confidence/evidence population. Validate counts vs rule-analysis.md; eyeball each bin.
+5. **Multi-parent / panorama** lineage gap — still deferred (single `parent_id` only).
+6. **Commit** the session's work (nothing committed yet) once owner is happy.
+
+## Environment / how to run
+
+- JDK 25, local MySQL `picture`/`picture`; client `C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe`.
+  Bash tool: single-quote the path, no leading `&`, append `2>&1 | grep -v "Warning"`.
+- **Don't chain Bash with `&&`/`;`** (one command per call). Single-quote Windows paths.
+  **Don't commit without asking.** `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
+- Working schema = `pictureorganizer_parallel`. `mvn -q compile` / `mvn test` (needs MySQL).
+- Key columns: `media_file_version`(filehash, software, exif_modify_date, exif_digitized_date,
+  invalid, parent_id, parent_evidence, classification, classification_confidence,
+  classification_evidence, media_file_id); `image`(odid=mediaHash [byte hash, format-specific],
+  camera_make/model/serial, pixel_w/h; date_taken/date_corrected/orientation are NULL here);
+  `media_image`(media_file_version_id, image_id, media_type MAIN[only], exif_hash[58%], orientation);
+  `media_file`(main_id[0 rows], shotnumber[54%], standalone, original_filename, original_version_id).
+- mediaHash cluster join: `media_file_version → media_image(media_type='MAIN') → image.odid`;
+  sentinel odids `XXXXX%`/`ZZZZZ%` never cluster.
