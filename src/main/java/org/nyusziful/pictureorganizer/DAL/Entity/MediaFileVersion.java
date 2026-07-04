@@ -76,6 +76,15 @@ public class MediaFileVersion extends TrackingEntity {
     @Column(name = "classification", length = 16, nullable = false)
     private Classification classification = Classification.UNKNOWN;
 
+    /** Trust tier for {@link #classification} (Step 2, V7). NULL = not yet assessed. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "classification_confidence", length = 16)
+    private ClassificationConfidence classificationConfidence;
+
+    /** CSV of evidence codes explaining the classification + confidence (Step 2, V7). NULL = none recorded. */
+    @Column(name = "classification_evidence", length = 255)
+    private String classificationEvidence;
+
     // Whole-file writer facts of this byte-version (IFD0) — NULL = not extracted.
     @Column(name = "software", length = 128)
     private String software;
@@ -201,6 +210,22 @@ public class MediaFileVersion extends TrackingEntity {
 
     public void setClassification(Classification classification) {
         this.classification = classification;
+    }
+
+    public ClassificationConfidence getClassificationConfidence() {
+        return classificationConfidence;
+    }
+
+    public void setClassificationConfidence(ClassificationConfidence classificationConfidence) {
+        this.classificationConfidence = classificationConfidence;
+    }
+
+    public String getClassificationEvidence() {
+        return classificationEvidence;
+    }
+
+    public void setClassificationEvidence(String classificationEvidence) {
+        this.classificationEvidence = classificationEvidence;
     }
 
     public String getSoftware() {

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.26.xsd">
+
+    <!--
+        V7 — Step 2 confidence axis: trust-tier the classification (2026-06-20)
+        Design: .planning/STEP2-auto-classification.md · .planning/STEP2-trust-tiers.md
+                · .planning/STEP2-known-modifications.md
+        MySQL-only (dbms="mysql") — tests/bootstrap apply it via the changelog.
+
+        Adds two NULLABLE columns to media_file_version:
+          • classification_confidence (HIGH/MEDIUM/LOW) — how much we trust the
+            classification value. NULL = not yet assessed (distinct from a decided LOW),
+            mirroring how classification's UNKNOWN means "decided unknown" (CLS-04).
+            Only HIGH originals are trustworthy backup anchors (trust over coverage).
+          • classification_evidence (varchar 255) — CSV of evidence codes recording WHY
+            (e.g. FIRMWARE,CAMERA,DATES_CONSISTENT,RAW | EDITOR,TIMESHIFT_DST,XMP_HISTORY,
+            ORIENTATION | HAS_PARENT,ORPHAN). Audit trail for the R1/R2 UPDATEs.
+
+        Both varchar (NOT MySQL ENUM) so hbm2ddl=validate matches the @Enumerated(STRING)
+        ClassificationConfidence field + the plain String evidence field on the entity
+        (same convention as classification / invalid_reason / parent_evidence). Existing
+        rows stay NULL (not assessed). Idempotent (not columnExists -> MARK_RAN).
+    -->
+
+    <changeSet id="v7-mfv-classification-confidence" author="auto" dbms="mysql">
+        <preConditions onFail="MARK_RAN" onFailMessage="media_file_version.classification_confidence already present — marking ran.">
+            <not><columnExists tableName="media_file_version" columnName="classification_confidence"/></not>
+        </preConditions>
+        <comment>Confidence (HIGH/MEDIUM/LOW, nullable) for the 4-bin classification. Matches @Enumerated(STRING) ClassificationConfidence on MediaFileVersion.</comment>
+        <sql>
+ALTER TABLE `media_file_version`
+  ADD COLUMN `classification_confidence` varchar(16) NULL;
+        </sql>
+        <rollback>
+ALTER TABLE `media_file_version` DROP COLUMN `classification_confidence`;
+        </rollback>
+    </changeSet>
+
+    <changeSet id="v7-mfv-classification-evidence" author="auto" dbms="mysql">
+        <preConditions onFail="MARK_RAN" onFailMessage="media_file_version.classification_evidence already present — marking ran.">
+            <not><columnExists tableName="media_file_version" columnName="classification_evidence"/></not>
+        </preConditions>
+        <comment>CSV of evidence codes explaining the classification + confidence. Plain varchar(255), nullable.</comment>
+        <sql>
+ALTER TABLE `media_file_version`
+  ADD COLUMN `classification_evidence` varchar(255) NULL;
+        </sql>
+        <rollback>
+ALTER TABLE `media_file_version` DROP COLUMN `classification_evidence`;
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
