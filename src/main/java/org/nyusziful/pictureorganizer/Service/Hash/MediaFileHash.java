@@ -30,6 +30,7 @@ public class MediaFileHash {
         MP4 ("mp4", new String[] {"mp4", "3gp"}),
         JPG ("jpg", new String[] {"jpg", "jpeg"}),
         TIFF ("tif", new String[] {"arw", "dng", "nef", "tif", "tiff"}),
+        HEIC ("heic", new String[] {"heic", "heif", "hif"}),
         UNKNOWN ("n/a", new String[] {});
 
         private final String name;
@@ -237,13 +238,9 @@ public class MediaFileHash {
             case MP4:
                 MP4Hash.readDigest(fileContent, imageDTO);
                 break;
-/*                case "heif":
-                case "heifs":
-                case "heic":
-                case "heics":
-                case "avci":
-                case "avcs":
-                    break;*/
+            case HEIC:
+                HEICHash.readDigest(fileContent, imageDTO);
+                break;
             default:
                 imageDTO.mediaHash = MediaFileHash.UNKNOWN;
         }

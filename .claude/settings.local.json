@@ -23,7 +23,8 @@
       "Bash(cut *)",
       "Bash(curl *)",
       "Bash(wget *)",
-      "Bash(xxd *)"
+      "Bash(xxd *)",
+      "Bash(exiftool *)"
     ],
     "deny": [
       "Bash(git push *)"
