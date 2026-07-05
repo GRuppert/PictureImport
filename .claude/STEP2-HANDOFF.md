@@ -82,23 +82,35 @@ RAW (ARW+NEF+Nokia DNG ≈ 134k) ~100% ORIGINAL · video ≈ 13.8k ORIGINAL · J
 3. **Build sibling/`main_id` grouping** (was 0 rows) — needed for sibling links AND for the
    only viable RAW-DST detector (ARW vs its JPG sibling by shotnumber+capture+basename).
    **DONE 2026-07-05.** Sibling-key: `(LOWER(basename), shotnumber, MIN(exif_digitized_date) across the media_file's versions)`. Ranking within group: RAW extension (ARW/DNG/NEF/TIF) → higher pixel count → lowest `media_file.id` tie-break. **Same-extension pairs excluded** (owner 2026-07-05, see item 3b): 264 ARW+ARW, 312 JPG+JPG (mostly `.jpg` vs `.JPG` case-collision), 1 ARW+JPEG — investigation showed these share the same `odid` (mediaHash) but got split into two `media_file` rows by a Step-1 concurrency bug. Applied result: 12,735 sibling groups (12,734 ARW+JPG main=ARW, 1 ARW+JPEG main=ARW) → 25,470 rows with `standalone=FALSE` + 12,735 `main_id` links; 166,250 lone-with-signals → `standalone=TRUE` (includes the 8,719 formerly-stale FALSEs that had signals + the 576 excluded same-ext members); Bucket C empty (no missing-signal-with-FALSE rows); 164,011 missing-signal rows untouched (preserved as NULL). Post-state on parallel: FALSE 25,470 / TRUE 305,940 / NULL 24,321 / main_id populated 12,735. Invariants all passed (no self-loops, no dangling main_id, every main is `standalone=FALSE`).
-3b. **Step-1 media_file duplicate-creation fix — NEXT GOAL (blocks classifier trust).**
+3b. **Step-1 media_file duplicate-creation fix.**
    `MediaFileInstanceService.readMediaFileInstance` (lines ~681–691) is subject to a race in the
    multi-threaded scan: two threads processing byte-variants of the same photo can both see
    `getMediafileByImage(mediaHash, type, shotnumber)` return null (the other's insert not yet
    committed / not visible), and both create a fresh `media_file` — instead of one media_file
    with two versions linked by `parent_id`. The code even anticipates the mismatch (line ~685
    logs `notes += " New versions ... MediaFile doesn't match ..."`) but doesn't resolve it, and
-   the DB has no unique constraint on `(image_id, type, shotnumber)` in `media_file`. Also of note:
-   `getMediafileByImage` is called twice with identical args (lines 683 + 686 — a known
+   the DB has no unique constraint on `(image_id, file_type, shotnumber)` in `media_file`. Also of
+   note: `getMediafileByImage` is called twice with identical args (lines 683 + 686 — a known
    copy-paste bug from the earlier handoff's "readMediaFileInstance cleanups" section).
-   Result today on parallel: at least 576 media_file pairs share an odid but got split into
-   separate rows — 1,152 media_files that should be ~576.
-   Fix candidates: (a) DB-level unique constraint on `(image_id, type, shotnumber)` in
-   `media_file`; (b) serialize find-or-create via a lock keyed on `mediaHash`; (c) a repair pass
-   that unions duplicate media_files and re-parents their versions. Building the classifier on
-   top of the current split would double-count originals for those 576 photos — do this fix
-   first, or explicitly scope the classifier around the known 576.
+   **Repair PARTIAL DONE 2026-07-05.** True scope discovered mid-repair: 27,258 dupe groups /
+   30,558 loser media_files (much bigger than the initially-estimated 576 — the earlier figure
+   came from a filename-based sibling probe, not the odid-based identity). Every group shares
+   `(image_id, file_type, shotnumber)` with sentinel odids (X…/Z…) excluded, using NULL-safe
+   comparison on `shotnumber` (per owner: NULL = default "not a bracket", was introduced to
+   distinguish bracketing). Group sizes 2/3/4/5 (24,274 / 2,672 / 308 / 4). Merge algorithm:
+   winner = lowest media_file.id per group; re-pointed 30,558 versions' `media_file_id`,
+   30k+ instances' direct `media_file_id` FK, and any `main_id` referencing losers (0 empirically);
+   deleted the 30,558 losers. Post-state on parallel: media_file 325,173 (was 355,731); versions
+   391,265 unchanged; instances 1,128,568 unchanged; 0 remaining dupes; 0 orphans. Invariants
+   verified.
+   **Still open:** (a) the DB-level unique constraint that would prevent future dupes — deferred
+   pending the multi-image identity model (owner call: today's schema explicitly supports
+   multi-image-per-version via `media_image` and `MediaType {MAIN, THMB}` extensible to `SEQ`;
+   locking in `UNIQUE(image_id, file_type, shotnumber)` on `media_file` now would downgrade
+   that flexibility, so the constraint waits until multi-image identity is designed);
+   (b) the application-level serialization in `readMediaFileInstance` (lock on `mediaHash.intern()`
+   around find-or-create) to close the ongoing race — not yet implemented, Java code change TBD;
+   (c) the duplicate-lookup copy-paste at lines 683/686 (also TBD).
 4. **Apply the classifier** (single-pass UPDATE in classification-queries.md), then add the V7
    confidence/evidence population. Validate counts vs rule-analysis.md; eyeball each bin.
 5. **Multi-parent / panorama** lineage gap — still deferred (single `parent_id` only).
