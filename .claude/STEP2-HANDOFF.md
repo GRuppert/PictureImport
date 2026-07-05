@@ -111,8 +111,32 @@ RAW (ARW+NEF+Nokia DNG ≈ 134k) ~100% ORIGINAL · video ≈ 13.8k ORIGINAL · J
    (b) the application-level serialization in `readMediaFileInstance` (lock on `mediaHash.intern()`
    around find-or-create) to close the ongoing race — not yet implemented, Java code change TBD;
    (c) the duplicate-lookup copy-paste at lines 683/686 (also TBD).
-4. **Apply the classifier** (single-pass UPDATE in classification-queries.md), then add the V7
-   confidence/evidence population. Validate counts vs rule-analysis.md; eyeball each bin.
+4. **Apply the classifier** — DONE 2026-07-05. Ran the canonical single-pass UPDATE from
+   `STEP2-classification-queries.md` against `pictureorganizer_parallel` on the post-merge state
+   (325,173 media_files, 391,265 versions). Result:
+     - ORIGINAL: 335,039 · DESCENDENT: 36,740 · INVALID: 12,234 · UNKNOWN: 7,098 · non-media
+       untouched: 154. Total 391,265 ✓. Numbers reconcile against `STEP2-rule-analysis.md`'s
+       projected shape (small ~50-row shifts from the 2026-07-05 EDITOR promotions demoting
+       a few more into DESCENDENT).
+   Then R2 parent-linkage: for each DESCENDENT, the earliest ORIGINAL sharing the same real
+   (non-sentinel) mediaHash was wired via `parent_id` + `parent_evidence='HASH'`, tie-broken by
+   `exif_digitized_date` → `date_stored_utc` → `id`. Result: 20,755 DESCENDENTs got a parent;
+   15,985 stayed orphan (no ORIGINAL in cluster). Invariants: no self-parents; every parent is
+   classified ORIGINAL.
+   Then V7 confidence + evidence populated per `STEP2-trust-tiers.md` rules:
+     - ORIGINAL/HIGH 294,688 (backup anchors — non-video with DATES_CONSISTENT)
+     - ORIGINAL/MEDIUM 40,351 (video, flat MEDIUM per owner; image without corroborating date)
+     - DESCENDENT/HIGH 20,755 (has parent — full lineage)
+     - DESCENDENT/LOW 15,985 (orphan — Step-3 gate before backup, owner 2026-07-05)
+     - INVALID/NULL 12,234 · UNKNOWN/NULL 7,252 (not-assessed)
+   Evidence CSV coverage: 371,779 ORIGINAL/DESCENDENT rows have evidence, 0 missing, 0 wrongly
+   set on INVALID/UNKNOWN. Top combos: `FIRMWARE,CAMERA,DATES_CONSISTENT` (161,476),
+   `FIRMWARE,CAMERA,DATES_CONSISTENT,RAW` (133,212 — RAW trust backbone),
+   `MODIFY_NE_ORIGINAL,HAS_PARENT` (20,005), `EDITOR,MODIFY_NE_ORIGINAL,ORPHAN` (8,846),
+   `VIDEO_CAMERA` (8,482), `VIDEO_REALHASH` (5,330).
+   Result: **294,688 rows are now backup anchors** (ORIGINAL/HIGH) — the trustworthy set for the
+   Step-2 baseline-backup goal. See `STEP2-classification-queries.md` for the SQL and
+   `STEP2-trust-tiers.md` for the confidence rules.
 5. **Multi-parent / panorama** lineage gap — still deferred (single `parent_id` only).
 6. **Commit** the session's work (nothing committed yet) once owner is happy.
 
