@@ -50,7 +50,34 @@ Confirmed from the data (matched + promoted from the UNKNOWN tail):
 | `darktable %` | 65 | **add** |
 | `GIMP%`, `IrfanView%`, `XnView%`, `Google`, `Snapseed%` | small | |
 
-→ **Owner: confirm this list / add or remove any.** Everything here demotes a version to DESCENDENT (when it sits in a cluster with a camera-authored original).
+**Promoted from UNKNOWN tail 2026-07-05** (owner: after eyeballing the full 261-string software distribution):
+
+| editor (match) | versions | note |
+|---|---|---|
+| `Microsoft ICE%` | 36 | MS Image Composite Editor (panorama stitcher) |
+| `EZtouch%` | 32 | Unclear tool — treat as editor (was ORIGINAL-eligible) |
+| `Aperture%` | 9 | Apple photo editor |
+| `PlayMemories Home` | 7 | Sony photo organizer/editor |
+| `Paint Shop Pro%` | 4 | Corel image editor (`12,00` and `12.00` variants) |
+| `Capture One%` | 3 | Phase One RAW editor (3 variants incl. Express for Sony) |
+| `Edit` | 3 | Literal string — treat as editor |
+| `Harry''s LapTimer%` | 3 | Racing app; in-app image capture ⇒ post-processed |
+| `Camera360` | 2 | Mobile photo editor |
+| `Photomatix Pro%` | 2 | HDR merge |
+| `QuickTime %` | 2 | Media re-encode/export |
+| `ExifPrint%` | 1 | Metadata switching tool (`ExifPrint CR Switcher Ver.1.2`) |
+| `ImageReady` | 1 | Adobe legacy web image editor (not matched by `Adobe %`) |
+| `Imaging Edge` | 1 | Sony image browser/editor |
+| `Microsoft Windows Live Photo Gallery%` | 1 | Not matched by `Microsoft Windows Photo%` |
+| `Nero PhotoSnap%` | 1 | Image editor |
+| `Paint.NET %` | 1 | Image editor |
+| `PhotoFiltre%` | 1 | Image editor (`PhotoFiltre Studio X`) |
+| `RawTherapee%` | 1 | RAW editor |
+| `Watermark Factory%` | 1 | Watermark tool |
+
+Total 2026-07-05 promotions: ~112 versions demoted. **Left out** as camera-native or ambiguous-but-original-producing: `FinePixViewer%` (80 — Fuji viewer, owner decision to leave alone), `MediaTek Camera Application` (28), `HDR Photo Camera` (4), `SIDEXIS%` (2 — dental X-ray capture, treat as camera).
+
+→ **Owner (locked 2026-07-05): the EDITOR set above is complete.** Everything here demotes a version to DESCENDENT (when it sits in a cluster with a camera-authored original).
 
 > **NOT an editor: `Nokia RAW-to-DNG converter%` (3,955 versions).** Owner decision 2026-06-20:
 > the Nokia Lumia delivered its RAW *as* this converter's DNG — the `.dng` is the phone's original
@@ -101,7 +128,9 @@ rather than being guessed into ORIGINAL — that is how "trust over coverage" is
 **Confidence assignment:**
 - **ORIGINAL / HIGH** ⇐ `CAMERA` + `FIRMWARE` + `DATES_CONSISTENT` + no edit markers (RAW boosts cluster priority). Trustworthy backup anchors.
 - **ORIGINAL / MEDIUM** ⇐ `CAMERA` + `FIRMWARE` but a corroborating date is missing (plausible, not provable).
-- **DESCENDENT** ⇐ any positive touch-evidence above; `evidence` records why + `HAS_PARENT`/`ORPHAN`. Wire `parent_id` only when a firmware original exists in the same real-mediaHash cluster.
+- **ORIGINAL / MEDIUM (video)** ⇐ R1-video (owner 2026-07-05): video always lacks the image-side corroboration (`DATES_CONSISTENT`, `ORIENTATION`, `XMP_HISTORY`), so it never earns HIGH regardless of hash quality. Videos are ORIGINAL but never backup anchors.
+- **DESCENDENT / HIGH** ⇐ positive touch-evidence + `HAS_PARENT` (a firmware original for the same real mediaHash exists in the library; `parent_id` wired). Full-confidence lineage.
+- **DESCENDENT / LOW (ORPHAN)** ⇐ positive touch-evidence but **no firmware original** in the same real-mediaHash cluster (owner 2026-07-05). We hold no better copy, but we also can't corroborate against an original — Step-3 human review gates any backup treatment; **not an automatic backup anchor**. Same rule applies to lone DNGs written by an editor when the source RAW is missing — no DNG-specific carve-out; orphan-DNG inherits orphan-DESCENDENT.
 - **UNKNOWN** ⇐ T3 / no make/model / no usable signal / ambiguous cluster.
 
 Note: a **single version** does not by itself make a row ORIGINAL (D-09) — it drives the

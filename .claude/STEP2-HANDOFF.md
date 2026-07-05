@@ -67,8 +67,17 @@ RAW (ARW+NEF+Nokia DNG ≈ 134k) ~100% ORIGINAL · video ≈ 13.8k ORIGINAL · J
 
 ## Next actions (resume here)
 
-1. **Owner sign-offs still open:** confirm video rule; **orphan-descendant / orphan-DNG** — treat
-   as ORIGINAL-equivalent for backup when no parent exists in the library? confirm EDITOR remainder.
+1. **Owner sign-offs — ALL RESOLVED 2026-07-05.** Full list:
+   - **Video rule** — full 12-ext list, flat MEDIUM confidence
+     (see STEP2-auto-classification.md R1-video, STEP2-trust-tiers.md confidence assignment).
+   - **Orphan-DESCENDENT / orphan-DNG** — DESCENDENT/LOW, Step-3 gate before backup treatment,
+     no DNG-specific carve-out (see R2 in STEP2-auto-classification.md, DESCENDENT/LOW in
+     STEP2-trust-tiers.md).
+   - **EDITOR remainder** — 13-entry base set locked; 20 patterns promoted from the UNKNOWN
+     tail (~112 rows demoted). FinePixViewer intentionally left out. See the "Promoted from
+     UNKNOWN tail 2026-07-05" block in STEP2-trust-tiers.md and the extended `editor` predicate
+     in STEP2-classification-queries.md. New EDITOR total after promotions: 12,935 rows
+     (DB-verified against `pictureorganizer_parallel`).
 2. **Apply V7** to parallel: `mvn liquibase:update -Dliquibase.url=...parallel...` (additive, idempotent).
 3. **Build sibling/`main_id` grouping** (currently 0 rows) — needed for sibling links AND for the
    only viable RAW-DST detector (ARW vs its JPG sibling by shotnumber+capture+basename).

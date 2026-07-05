@@ -15,13 +15,26 @@ logic that produced the file-type × tier breakdown in `STEP2-rule-analysis.md`.
 -- file extension (type)
 ext      := UPPER(SUBSTRING_INDEX(mf.original_filename,'.',-1))
 
--- EDITOR software set (Nokia RAW-to-DNG converter is NOT here — it is original-producing)
+-- EDITOR software set (Nokia RAW-to-DNG converter is NOT here — it is original-producing).
+-- Base set (2026-06-20) + 2026-07-05 tail promotions (see STEP2-trust-tiers.md).
 editor   := v.software LIKE 'Microsoft Windows Photo%' OR v.software LIKE 'Windows Photo Editor%'
+         OR v.software LIKE 'Microsoft Windows Live Photo Gallery%'
          OR v.software LIKE 'Picasa%' OR v.software LIKE 'ACD Systems%' OR v.software LIKE 'Adobe %'
          OR v.software LIKE 'Image Data Converter%' OR v.software LIKE 'PictureProject%'
          OR v.software LIKE 'PhotoImpression%' OR v.software LIKE 'digiKam%' OR v.software LIKE 'Hugin %'
          OR v.software LIKE 'darktable %' OR v.software LIKE 'GIMP%' OR v.software LIKE 'IrfanView%'
          OR v.software LIKE 'XnView%' OR v.software = 'Google' OR v.software LIKE 'Snapseed%'
+         -- promoted from UNKNOWN tail 2026-07-05:
+         OR v.software LIKE 'Microsoft ICE%' OR v.software LIKE 'EZtouch%'
+         OR v.software LIKE 'Aperture%' OR v.software = 'PlayMemories Home'
+         OR v.software LIKE 'Paint Shop Pro%' OR v.software LIKE 'Capture One%'
+         OR v.software = 'Edit' OR v.software LIKE 'Harry''s LapTimer%'
+         OR v.software = 'Camera360' OR v.software LIKE 'Photomatix Pro%'
+         OR v.software LIKE 'QuickTime %' OR v.software LIKE 'ExifPrint%'
+         OR v.software = 'ImageReady' OR v.software = 'Imaging Edge'
+         OR v.software LIKE 'Nero PhotoSnap%' OR v.software LIKE 'Paint.NET %'
+         OR v.software LIKE 'PhotoFiltre%' OR v.software LIKE 'RawTherapee%'
+         OR v.software LIKE 'Watermark Factory%'
 
 -- temporal edit signal (file modified after capture)
 ts       := v.exif_modify_date IS NOT NULL AND v.exif_digitized_date IS NOT NULL
@@ -72,11 +85,22 @@ SET v.classification = CASE
     WHEN UPPER(SUBSTRING_INDEX(mf.original_filename,'.',-1))
          IN ('GPX','PDF','XLSX','XLS','DOC','DOCX','SFV','NAR','TXT','ZIP') THEN v.classification  -- non-media: leave untouched
     WHEN (v.software LIKE 'Microsoft Windows Photo%' OR v.software LIKE 'Windows Photo Editor%'
+       OR v.software LIKE 'Microsoft Windows Live Photo Gallery%'
        OR v.software LIKE 'Picasa%' OR v.software LIKE 'ACD Systems%' OR v.software LIKE 'Adobe %'
        OR v.software LIKE 'Image Data Converter%' OR v.software LIKE 'PictureProject%'
        OR v.software LIKE 'PhotoImpression%' OR v.software LIKE 'digiKam%' OR v.software LIKE 'Hugin %'
        OR v.software LIKE 'darktable %' OR v.software LIKE 'GIMP%' OR v.software LIKE 'IrfanView%'
-       OR v.software LIKE 'XnView%' OR v.software = 'Google' OR v.software LIKE 'Snapseed%')
+       OR v.software LIKE 'XnView%' OR v.software = 'Google' OR v.software LIKE 'Snapseed%'
+       OR v.software LIKE 'Microsoft ICE%' OR v.software LIKE 'EZtouch%'
+       OR v.software LIKE 'Aperture%' OR v.software = 'PlayMemories Home'
+       OR v.software LIKE 'Paint Shop Pro%' OR v.software LIKE 'Capture One%'
+       OR v.software = 'Edit' OR v.software LIKE 'Harry''s LapTimer%'
+       OR v.software = 'Camera360' OR v.software LIKE 'Photomatix Pro%'
+       OR v.software LIKE 'QuickTime %' OR v.software LIKE 'ExifPrint%'
+       OR v.software = 'ImageReady' OR v.software = 'Imaging Edge'
+       OR v.software LIKE 'Nero PhotoSnap%' OR v.software LIKE 'Paint.NET %'
+       OR v.software LIKE 'PhotoFiltre%' OR v.software LIKE 'RawTherapee%'
+       OR v.software LIKE 'Watermark Factory%')
       OR (v.exif_modify_date IS NOT NULL AND v.exif_digitized_date IS NOT NULL
           AND v.exif_modify_date <> v.exif_digitized_date)
         THEN 'DESCENDENT'
@@ -113,7 +137,7 @@ FROM (
   FROM (
     SELECT COALESCE(UPPER(SUBSTRING_INDEX(mf.original_filename,'.',-1)),'(none)') ext,
       v.invalid inv,
-      (v.software LIKE 'Microsoft Windows Photo%' OR v.software LIKE 'Windows Photo Editor%' OR v.software LIKE 'Picasa%' OR v.software LIKE 'ACD Systems%' OR v.software LIKE 'Adobe %' OR v.software LIKE 'Image Data Converter%' OR v.software LIKE 'PictureProject%' OR v.software LIKE 'PhotoImpression%' OR v.software LIKE 'digiKam%' OR v.software LIKE 'Hugin %' OR v.software LIKE 'darktable %' OR v.software LIKE 'GIMP%' OR v.software LIKE 'IrfanView%' OR v.software LIKE 'XnView%' OR v.software = 'Google' OR v.software LIKE 'Snapseed%') editor,
+      (v.software LIKE 'Microsoft Windows Photo%' OR v.software LIKE 'Windows Photo Editor%' OR v.software LIKE 'Microsoft Windows Live Photo Gallery%' OR v.software LIKE 'Picasa%' OR v.software LIKE 'ACD Systems%' OR v.software LIKE 'Adobe %' OR v.software LIKE 'Image Data Converter%' OR v.software LIKE 'PictureProject%' OR v.software LIKE 'PhotoImpression%' OR v.software LIKE 'digiKam%' OR v.software LIKE 'Hugin %' OR v.software LIKE 'darktable %' OR v.software LIKE 'GIMP%' OR v.software LIKE 'IrfanView%' OR v.software LIKE 'XnView%' OR v.software = 'Google' OR v.software LIKE 'Snapseed%' OR v.software LIKE 'Microsoft ICE%' OR v.software LIKE 'EZtouch%' OR v.software LIKE 'Aperture%' OR v.software = 'PlayMemories Home' OR v.software LIKE 'Paint Shop Pro%' OR v.software LIKE 'Capture One%' OR v.software = 'Edit' OR v.software LIKE 'Harry''s LapTimer%' OR v.software = 'Camera360' OR v.software LIKE 'Photomatix Pro%' OR v.software LIKE 'QuickTime %' OR v.software LIKE 'ExifPrint%' OR v.software = 'ImageReady' OR v.software = 'Imaging Edge' OR v.software LIKE 'Nero PhotoSnap%' OR v.software LIKE 'Paint.NET %' OR v.software LIKE 'PhotoFiltre%' OR v.software LIKE 'RawTherapee%' OR v.software LIKE 'Watermark Factory%') editor,
       (v.exif_modify_date IS NOT NULL AND v.exif_digitized_date IS NOT NULL AND v.exif_modify_date <> v.exif_digitized_date) ts,
       (i.odid LIKE 'ZZZZZ%' OR i.odid LIKE 'XXXXX%') sentinel,
       (i.camera_make IS NOT NULL AND i.camera_make <> '') has_make
