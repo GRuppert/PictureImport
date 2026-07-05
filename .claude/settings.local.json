@@ -24,7 +24,8 @@
       "Bash(curl *)",
       "Bash(wget *)",
       "Bash(xxd *)",
-      "Bash(exiftool *)"
+      "Bash(exiftool *)",
+      "Bash('C:\\\\Program Files\\\\MySQL\\\\MySQL Server 8.0\\\\bin\\\\mysql.exe' -upicture -ppicture pictureorganizer_parallel)"
     ],
     "deny": [
       "Bash(git push *)"

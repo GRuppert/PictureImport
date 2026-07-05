@@ -78,9 +78,27 @@ RAW (ARW+NEF+Nokia DNG ≈ 134k) ~100% ORIGINAL · video ≈ 13.8k ORIGINAL · J
      UNKNOWN tail 2026-07-05" block in STEP2-trust-tiers.md and the extended `editor` predicate
      in STEP2-classification-queries.md. New EDITOR total after promotions: 12,935 rows
      (DB-verified against `pictureorganizer_parallel`).
-2. **Apply V7** to parallel: `mvn liquibase:update -Dliquibase.url=...parallel...` (additive, idempotent).
-3. **Build sibling/`main_id` grouping** (currently 0 rows) — needed for sibling links AND for the
+2. **Apply V7** to parallel: `mvn liquibase:update -Dliquibase.url=...parallel...` (additive, idempotent). **DONE 2026-07-05** — both `classification_confidence` (varchar 16 nullable) and `classification_evidence` (varchar 255 nullable) columns present on `media_file_version`; all 391,265 rows backfilled to NULL; both changesets recorded EXECUTED in `databasechangelog`.
+3. **Build sibling/`main_id` grouping** (was 0 rows) — needed for sibling links AND for the
    only viable RAW-DST detector (ARW vs its JPG sibling by shotnumber+capture+basename).
+   **DONE 2026-07-05.** Sibling-key: `(LOWER(basename), shotnumber, MIN(exif_digitized_date) across the media_file's versions)`. Ranking within group: RAW extension (ARW/DNG/NEF/TIF) → higher pixel count → lowest `media_file.id` tie-break. **Same-extension pairs excluded** (owner 2026-07-05, see item 3b): 264 ARW+ARW, 312 JPG+JPG (mostly `.jpg` vs `.JPG` case-collision), 1 ARW+JPEG — investigation showed these share the same `odid` (mediaHash) but got split into two `media_file` rows by a Step-1 concurrency bug. Applied result: 12,735 sibling groups (12,734 ARW+JPG main=ARW, 1 ARW+JPEG main=ARW) → 25,470 rows with `standalone=FALSE` + 12,735 `main_id` links; 166,250 lone-with-signals → `standalone=TRUE` (includes the 8,719 formerly-stale FALSEs that had signals + the 576 excluded same-ext members); Bucket C empty (no missing-signal-with-FALSE rows); 164,011 missing-signal rows untouched (preserved as NULL). Post-state on parallel: FALSE 25,470 / TRUE 305,940 / NULL 24,321 / main_id populated 12,735. Invariants all passed (no self-loops, no dangling main_id, every main is `standalone=FALSE`).
+3b. **Step-1 media_file duplicate-creation fix — NEXT GOAL (blocks classifier trust).**
+   `MediaFileInstanceService.readMediaFileInstance` (lines ~681–691) is subject to a race in the
+   multi-threaded scan: two threads processing byte-variants of the same photo can both see
+   `getMediafileByImage(mediaHash, type, shotnumber)` return null (the other's insert not yet
+   committed / not visible), and both create a fresh `media_file` — instead of one media_file
+   with two versions linked by `parent_id`. The code even anticipates the mismatch (line ~685
+   logs `notes += " New versions ... MediaFile doesn't match ..."`) but doesn't resolve it, and
+   the DB has no unique constraint on `(image_id, type, shotnumber)` in `media_file`. Also of note:
+   `getMediafileByImage` is called twice with identical args (lines 683 + 686 — a known
+   copy-paste bug from the earlier handoff's "readMediaFileInstance cleanups" section).
+   Result today on parallel: at least 576 media_file pairs share an odid but got split into
+   separate rows — 1,152 media_files that should be ~576.
+   Fix candidates: (a) DB-level unique constraint on `(image_id, type, shotnumber)` in
+   `media_file`; (b) serialize find-or-create via a lock keyed on `mediaHash`; (c) a repair pass
+   that unions duplicate media_files and re-parents their versions. Building the classifier on
+   top of the current split would double-count originals for those 576 photos — do this fix
+   first, or explicitly scope the classifier around the known 576.
 4. **Apply the classifier** (single-pass UPDATE in classification-queries.md), then add the V7
    confidence/evidence population. Validate counts vs rule-analysis.md; eyeball each bin.
 5. **Multi-parent / panorama** lineage gap — still deferred (single `parent_id` only).
