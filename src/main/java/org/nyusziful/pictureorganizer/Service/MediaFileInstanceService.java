@@ -682,8 +682,7 @@ public class MediaFileInstanceService {
                 if (mediafileVersion == null) {
                     MediaFile fromDB = MediaFileService.getInstance().getMediafileByImage(imageDTO.mediaHash, imageDTO.type, meta.shotnumber);
                     if (mediaFile == null) mediaFile = fromDB;
-                    else if (!mediaFile.equals(fromDB)) notes += " New versions (id="+mediafileVersion.getId()+") MediaFile doesn't match with the old (id=" + mediaFileInstance.getMediaFileVersion().getId() + ") ones.";
-                    mediaFile = MediaFileService.getInstance().getMediafileByImage(imageDTO.mediaHash, imageDTO.type, meta.shotnumber);
+                    else if (!mediaFile.equals(fromDB)) notes += " MediaFile lookup mismatch: instance's media_file id=" + mediaFile.getId() + " vs by-image lookup id=" + (fromDB != null ? fromDB.getId() : "null");
                     if (mediaFile == null) {
                         mediaFile = MediaFileService.getInstance().createMediaFile(name, meta);
                         whatToSave.add("mediaFile");

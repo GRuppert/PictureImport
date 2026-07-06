@@ -53,8 +53,11 @@ public class MediaFileDAOImplHib extends CRUDDAOImpHib<MediaFile> implements Med
         EntityTransaction transaction = entityManager.getTransaction();
         List<Integer> results;
         try{
+            // NULL-safe shotnumber match (<=>): shotnumber is NULL for non-bracket photos,
+            // and "= NULL" never matches in SQL — which made this lookup blind for ~46% of
+            // media_files and the scan create a duplicate media_file per byte-variant.
             Query nativeQuery = JPAConnection.getInstance().getEntityManager().createNativeQuery(
-                    "SELECT DISTINCT mf.id FROM media_file_version mfv LEFT JOIN media_file mf ON mf.id = mfv.media_file_id LEFT JOIN media_image mi ON mi.media_file_version_id = mfv.id LEFT JOIN image i ON i.id = mi.image_id WHERE i.odid = :hash AND mf.file_type = :type AND mf.shotnumber = :shotnumber");
+                    "SELECT DISTINCT mf.id FROM media_file_version mfv LEFT JOIN media_file mf ON mf.id = mfv.media_file_id LEFT JOIN media_image mi ON mi.media_file_version_id = mfv.id LEFT JOIN image i ON i.id = mi.image_id WHERE i.odid = :hash AND mf.file_type = :type AND mf.shotnumber <=> :shotnumber");
             nativeQuery.setParameter("hash", hash);
             nativeQuery.setParameter("shotnumber", shotnumber);
             nativeQuery.setParameter("type", type.toUpperCase());
