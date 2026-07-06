@@ -1,10 +1,18 @@
 package org.nyusziful.pictureorganizer.Main;
 
+import org.nyusziful.pictureorganizer.DAL.DAO.ImageDAOImplHib;
+import org.nyusziful.pictureorganizer.DAL.DAO.MediaFileInstanceDAO;
 import org.nyusziful.pictureorganizer.DAL.DAO.MediaFileInstanceDAOImplHib;
+import org.nyusziful.pictureorganizer.DAL.Entity.Drive;
+import org.nyusziful.pictureorganizer.DAL.Entity.Image;
+import org.nyusziful.pictureorganizer.DAL.Entity.MediaFileInstance;
 import org.nyusziful.pictureorganizer.DAL.JPAConnection;
 import org.nyusziful.pictureorganizer.DTO.ImageDTO;
 import org.nyusziful.pictureorganizer.DTO.MediafileInstanceDTO;
+import org.nyusziful.pictureorganizer.Service.DriveService;
 import org.nyusziful.pictureorganizer.Service.ExifUtils.ExifService;
+import org.nyusziful.pictureorganizer.Service.FolderService;
+import org.nyusziful.pictureorganizer.Service.ImageService;
 import org.nyusziful.pictureorganizer.Service.MediaFileInstanceService;
 import org.nyusziful.pictureorganizer.Service.Rename.RenameService;
 import org.nyusziful.pictureorganizer.UI.Model.TableViewMediaFileInstance;
@@ -21,9 +29,35 @@ import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.List;
 
+import static org.nyusziful.pictureorganizer.Service.Hash.MediaFileHash.getFullHash;
 import static org.nyusziful.pictureorganizer.Service.Hash.MediaFileHash.getHash;
 import static org.nyusziful.pictureorganizer.UI.StaticTools.*;
 
+/**
+ * Toolbox of one-off maintenance and repair utilities for the picture library.
+ * None of these are reachable from the UI: a utility is run by name,
+ * {@code PresetUseCases <tool> [--force]} — see {@link #main}. Run without arguments
+ * to list the available tools. Hardcoded paths/IDs still need review before each run.
+ *
+ * <p>Utilities fall into three groups:
+ * <ul>
+ *   <li><b>Live</b> — compile against the current MediaFile/Version/Instance model and
+ *       can be run as-is: {@link #read}, {@link #readJPGBakHash}, {@link #repairMP4},
+ *       {@link #getDirHash}, {@link #ReadSequence}, {@link #progressDiag}.</li>
+ *   <li><b>Dormant</b> — bodies commented out because they predate the
+ *       MediaFile → MediaFileVersion/MediaFileInstance split (2023) and their entities or
+ *       DAO queries no longer exist: {@link #readDBExif2}, {@link #readDBExif},
+ *       {@link #addOrigFilename}, {@link #migrationV4}, {@link #osNev}, {@link #recover},
+ *       {@code updateFolder}.</li>
+ *   <li><b>Scratchpad</b> — {@link #test} is a graveyard of nested commented experiments,
+ *       kept for reference only.</li>
+ * </ul>
+ *
+ * <p><b>Warning:</b> most utilities mutate the database and/or move, rename, or delete
+ * files under the hardcoded paths. Review the target paths and the DB mode
+ * ({@link JPAConnection#setMode}) before every run, and do not run them while a
+ * classification writer-freeze ({@code ClassificationLock}) is active.
+ */
 public class PresetUseCases {
     private static long fileSizeCountTotal = 0;
     private static long fileSizeCount = 0;
@@ -31,39 +65,91 @@ public class PresetUseCases {
     private static long fileCount = 0;
     private static long prevTime = System.nanoTime();
 
+    /** A runnable utility: one-line description, whether it needs {@code --force}, and the action. */
+    private record Tool(String description, boolean requiresForce, Runnable action) {}
+
+    /** Catalog of runnable (LIVE) utilities. Dormant methods are documented but not registered. */
+    private static final Map<String, Tool> TOOLS = new LinkedHashMap<>();
+    static {
+        TOOLS.put("read", new Tool(
+                "register all media files under the hardcoded root into the DEV DB (edit root in read())",
+                false, PresetUseCases::read));
+        TOOLS.put("readJPGBakHash", new Tool(
+                "fill originalFileHash of invalid JPG images from .bak siblings (DB update only)",
+                false, PresetUseCases::readJPGBakHash));
+        TOOLS.put("repairMP4", new Tool(
+                "re-hash invalid MP4 images; corrects or merges image rows (merge DELETES the duplicate row)",
+                true, PresetUseCases::repairMP4));
+        TOOLS.put("readSequence", new Tool(
+                "generate shotnumber UPDATE SQL from EXIF SequenceNumber into e:\\sequence.csv (old schema)",
+                false, PresetUseCases::ReadSequence));
+    }
+
+    /**
+     * Entry point: {@code PresetUseCases <tool> [--force]}.
+     * Without arguments, lists the registered tools with their descriptions. Tools whose
+     * {@link Tool#requiresForce()} flag is set refuse to run unless {@code --force} is passed.
+     * Dormant utilities (commented-out bodies) are not registered — see the class javadoc.
+     *
+     * <p>The comment block at the end of this method preserves invocations of dormant tools
+     * from past maintenance sessions as usage examples.
+     */
     public static void main(String[] args) {
-        read();
-//        ReadSequence();
-//        addOrigFilename();
-/*
+        if (args.length == 0) {
+            System.out.println("Usage: PresetUseCases <tool> [--force]");
+            System.out.println("Available tools:");
+            TOOLS.forEach((name, tool) -> System.out.printf("  %-16s %s%s%n",
+                    name, tool.description(), tool.requiresForce() ? " [--force required]" : ""));
+            return;
+        }
+        Tool tool = TOOLS.get(args[0]);
+        if (tool == null) {
+            System.err.println("Unknown tool: " + args[0] + " - run without arguments to list tools.");
+            System.exit(1);
+        }
+        if (tool.requiresForce() && !Arrays.asList(args).contains("--force")) {
+            System.err.println(args[0] + " modifies or deletes DB rows; re-run with --force.");
+            System.exit(2);
+        }
+        tool.action().run();
+/*      Invocations of dormant tools from past sessions, kept as usage examples:
+        ReadSequence();
+        addOrigFilename();
         repairMP4();
         ExifService.originalJPG(new File("e:\\Work\\Testfiles\\jpgOrig\\comp\\1\\V5_K2015-07-1_1@13-5_9-01(+0200)(Sat)-9d4a49eac2a2f1881ec75b8ec7cc3303-ae3af2ee22193e0d8d39ae3df3c6a441-WP_20150711_15_59_03_Pro__highres.jpg"));
         ExifService.originalJPG(new File("e:\\Work\\Testfiles\\jpgOrig\\comp\\1\\V5_K2015-07-1_2@05-1_9-31(+0200)(Sun)-a2612d542f9e0349e6247811e0e973c5-b182d0b5f660f245d4ec3fe9973246ea-DSC08954.JPG "));
         ExifService.originalJPG(new File("e:\\Work\\Testfiles\\jpgOrig\\comp\\2\\V5_K2015-07-1_1@13-5_9-01(+0200)(Sat)-9d4a49eac2a2f1881ec75b8ec7cc3303-ae3af2ee22193e0d8d39ae3df3c6a441-WP_20150711_15_59_03_Pro__highres.jpg"));
         ExifService.originalJPG(new File("e:\\Work\\Testfiles\\jpgOrig\\comp\\2\\V5_K2015-07-1_2@05-1_9-31(+0200)(Sun)-a2612d542f9e0349e6247811e0e973c5-b182d0b5f660f245d4ec3fe9973246ea-DSC08954.JPG "));
- */
-//        FolderService folderService = new FolderService();
-//        Folder folder = folderService.getFolder(Paths.get("E:\\ŰÜüű"));
-//        System.out.println(folder);
-//        updateFolder(Paths.get("G:\\Pictures\\Photos"), 1, 0);
-//        updateFolder(Paths.get("D:\\Képek"), drives.get(7), 0, false, "arw", ZoneId.systemDefault());
-
-//        updateFolder(Paths.get("E:\\temp"), 2, 0);
-
-//        recover();
-//        updateFolder(Paths.get("E:\\Képek\\ExifBackupTest\\try1"), true,null, ZoneId.systemDefault());
-/*        Set<MediaFile> filesFailing = new HashSet<>();
+        FolderService folderService = new FolderService();
+        Folder folder = folderService.getFolder(Paths.get("E:\\ŰÜüű"));
+        System.out.println(folder);
+        updateFolder(Paths.get("G:\\Pictures\\Photos"), 1, 0);
+        updateFolder(Paths.get("D:\\Képek"), drives.get(7), 0, false, "arw", ZoneId.systemDefault());
+        updateFolder(Paths.get("E:\\temp"), 2, 0);
+        recover();
+        updateFolder(Paths.get("E:\\Képek\\ExifBackupTest\\try1"), true,null, ZoneId.systemDefault());
+        // pre-split bulk rename example:
+        Set<MediaFile> filesFailing = new HashSet<>();
         MediafileService mfs = new MediafileService();
         final Set<MediaFile> mediaFiles = mfs.readMediaFilesFromFolderRecursive(Paths.get("E:\\Work\\Testfiles\\New folder"), true, false, ZoneId.systemDefault(), filesFailing);
         HashMap<String, MediaFile> renaming = new HashMap<>();
         mediaFiles.forEach(mf -> renaming.put(mfs.getMediaFileName(mf, "6"), mf));
         renaming.forEach((newName,mf) -> mfs.renameMediaFile(mf, Paths.get(mf.getFilePath().getParent()+"\\"+newName), TableViewMediaFile.WriteMethod.MOVE, false));
-        System.out.println("done");*/
-//        updateFolder(Paths.get("e:\\Képek\\PreImportTest\\Run"), true,null, ZoneId.systemDefault());
+        System.out.println("done");
+        updateFolder(Paths.get("e:\\Képek\\PreImportTest\\Run"), true,null, ZoneId.systemDefault());
+*/
     }
 
-/*
+    /**
+     * DORMANT (pre-split entity model). Loaded two specific JPGs of the same shot from the
+     * DB and re-parsed their EXIF from the DB-stored blob via {@code JPGMediaFile.readDBExif()},
+     * to compare what was persisted for a timezone-shifted duplicate pair.
+     *
+     * <p>Not resurrected: {@code JPGMediaFileInstance.readDBExif()} is itself commented out
+     * in the current entity model, and the EXIF blob now lives on {@link Image#getExif()}.
+     */
     private static void readDBExif2() {
+/*
         MediaFile mediaFile = MediafileService.getInstance().getMediaFile(Paths.get("G:\\Pictures\\Photos\\Régi képek\\Original\\Idozona\\2016-03-25 - 2016-04-17 Japán\\Európa\\20160324_060559_GT-I9195I-20160324_060559.jpg"), false);
         if (mediaFile instanceof JPGMediaFile) {
             ((JPGMediaFile) mediaFile).readDBExif();
@@ -73,9 +159,18 @@ public class PresetUseCases {
             ((JPGMediaFile)mediaFile).readDBExif();
 //            MediafileService.getInstance().saveMediaFile(mediaFile);
         }
-    }
 */
+    }
 
+    /**
+     * DORMANT (pre-split entity model). Reconstructed a parseable JPEG in memory from the
+     * EXIF blob stored in the DB — {@code ffd8} SOI header + stored EXIF segment +
+     * {@code ffda ffd9} SOS/EOI trailer — and ran a metadata parse over it, to verify the
+     * DB-stored EXIF backups were readable without touching the original file.
+     *
+     * <p>Not resurrected: fetched the blob via the pre-split {@code MediafileService.getMediaFile()};
+     * today the blob lives on {@link Image#getExif()} and the byte-stitching would need re-testing.
+     */
     private static void readDBExif() {
 /*
         ExifReadWriteIMR.readFileMeta(new File("G:\\Pictures\\Photos\\Régi képek\\Original\\Idozona\\2016-03-25 - 2016-04-17 Japán\\Európa\\20160324_060559_GT-I9195I-20160324_060559.jpg"), ZoneId.systemDefault());
@@ -114,17 +209,39 @@ public class PresetUseCases {
  */
     }
 
+    /**
+     * DORMANT (pre-split entity model). Data repair: for every media file whose
+     * {@code originalFilename} column still held a generated V-format name (i.e.
+     * {@code FileNameFactory.getV()} could parse it), re-derived the true original
+     * filename via {@code MediaFile.updateVersion()} and saved the batch.
+     *
+     * <p>Not resurrected: {@code MediaFile.updateVersion()} no longer exists — the
+     * closest current equivalent, {@code MediaFileInstance.updateVersion()}, has
+     * different semantics (re-links the instance to a version by filename match).
+     */
     private static void addOrigFilename() {
-/*        MediafileDAOImplHib hib = new MediafileDAOImplHib();
+/*
+        MediafileDAOImplHib hib = new MediafileDAOImplHib();
         List<MediaFile> all = hib.getAll();
         List<MediaFile> empty = new ArrayList<>();
         all.forEach(a-> {if (FileNameFactory.getV(a.getOriginalFilename()) != null) empty.add(a);});
         empty.forEach(MediaFile::updateVersion);
         MediafileService.getInstance().saveMediaFiles(empty, true);
         MediafileService.getInstance().close();
+*/
     }
 
+    /**
+     * DORMANT (pre-split entity model). One-shot V4→V5 library migration: registered every
+     * media file under {@code G:\Pictures\Photos\V4\Gabus} into the DB, then (in a step that
+     * was already disabled when this was last live) renamed each to its V6-format name and
+     * moved it into {@code g:\Pictures\Photos\DBSaved\<subdir>}.
+     *
+     * <p>Not resurrected: written against the pre-split {@code MediafileService}/
+     * {@code RenameMediaFile} API, and the migration it performed is long finished.
+     */
     private static void migrationV4() {
+/*
         File dir = new File("G:\\Pictures\\Photos\\V4\\Gabus");
         String toDir = "g:\\Pictures\\Photos\\DBSaved\\";
         File[] directories = dir.listFiles(new FilenameFilter() {
@@ -134,16 +251,27 @@ public class PresetUseCases {
         MediafileService mediafileService = MediafileService.getInstance();
         for (File directory : directories) {
             final Set<MediafileDTO> mediaFiles = mediafileService.readMediaFilesFromFolder(directory.toPath(), null, false, CommonProperties.getInstance().getZone(), "", null);
-/*            for (MediafileDTO mediafileDTO : mediaFiles) {
-                RenameMediaFile renameMediaFile = new RenameMediaFile(mediafileDTO, "", "", toDir+directory.getName());
-                final String newName = mediafileService.getMediaFileName(renameMediaFile.getMediafileDTO(), "6");
-                renameMediaFile.write(TableViewMediaFile.WriteMethod.MOVE, false);
-            }*/
-
-
-
+            // rename+move step, already disabled when this was last live:
+            //for (MediafileDTO mediafileDTO : mediaFiles) {
+            //    RenameMediaFile renameMediaFile = new RenameMediaFile(mediafileDTO, "", "", toDir+directory.getName());
+            //    final String newName = mediafileService.getMediaFileName(renameMediaFile.getMediafileDTO(), "6");
+            //    renameMediaFile.write(TableViewMediaFile.WriteMethod.MOVE, false);
+            //}
+        }
+*/
     }
 
+    /**
+     * LIVE. Bulk DB ingestion: walks every directory under the hardcoded root
+     * (currently {@code H:\4TBRed\Képek\Photos}) and registers each folder's media files
+     * into the DEV database via {@link MediaFileInstanceService#readMediaFilesFromFolder},
+     * creating Drive/Folder/MediaFile/Version/Instance rows as needed (original=false,
+     * force=false — already-known unchanged files are skipped).
+     *
+     * <p>The {@code skip} flag with the commented path-compare line is a manual resume
+     * mechanism: after a crash, set the path of the last processed folder to fast-forward.
+     * Edit the root dir and DB mode before each run.
+     */
     private static void read() {
         //"f:\\Pictures\\Photos"
 //        File dir = new File("f:\\Pictures\\Photos");
@@ -182,29 +310,38 @@ public class PresetUseCases {
     }
 
 
+    /**
+     * RESURRECTED (2026, adapted from the pre-split original). DB repair for JPG images
+     * flagged invalid ({@code image.valid = 0, type = 'jpg'}): finds an on-disk instance of
+     * each under the target root and fills in {@code originalFileHash} from the pristine
+     * bytes — either the {@code <file>.bak} EXIF-backup sibling, or the file itself when it
+     * lives in the one hardcoded folder known to hold untouched camera originals — then
+     * marks the image valid.
+     *
+     * <p>Mutates the {@code image} table only; never writes files. Edit the target root and
+     * the known-pristine folder suffix before running.
+     */
     private static void readJPGBakHash() {
-/*
         Path target = Paths.get("H:\\Képek\\Photos");
         DriveService driveService = new DriveService();
         ImageService imageService = new ImageService();
         ImageDAOImplHib imageDAO = new ImageDAOImplHib();
-        MediafileDAO mediafileDAO = new MediafileDAOImplHib();
+        MediaFileInstanceDAO mediaFileInstanceDAO = new MediaFileInstanceDAOImplHib();
         final Drive targetDrive = driveService.getLocalDrive(target.toString().substring(0, 1));
         List<Image> updateImages = imageDAO.getJPGUpdate();
         Set<Image> toSave = new HashSet<>();
         outerloop:
         for (Image updateImage : updateImages) {
-            List<MediaFile> filesInTarget = mediafileDAO.getMediaFilesFromPathOfImage(updateImage, targetDrive, target);
-            for (MediaFile mediaFile : filesInTarget) {
-                if (FolderService.winToDataPath(mediaFile.getFolder().getJavaPath()).endsWith("/Képek/Photos/Új2/6-3 Szilveszter Állatkert AnyuékRigi Frauenlauf/DCIM/100MSDCF")) {
-                    updateImage.setOriginalFileHash(getFullHash(mediaFile.getFilePath().toFile()));
+            List<MediaFileInstance> filesInTarget = mediaFileInstanceDAO.getMediaFilesFromPathOfImage(updateImage, targetDrive, target);
+            for (MediaFileInstance mediaFileInstance : filesInTarget) {
+                if (FolderService.winToDataPath(mediaFileInstance.getFolder().getJavaPath()).endsWith("/Képek/Photos/Új2/6-3 Szilveszter Állatkert AnyuékRigi Frauenlauf/DCIM/100MSDCF")) {
+                    updateImage.setOriginalFileHash(getFullHash(mediaFileInstance.getFilePath().toFile()));
                     updateImage.setValid(true);
                     toSave.add(updateImage);
                     continue outerloop;
                 }
 
-
-                File bak = new File(mediaFile.getFilePath().toString()+".bak");
+                File bak = new File(mediaFileInstance.getFilePath().toString() + ".bak");
                 if (bak.exists()) {
                     updateImage.setOriginalFileHash(getFullHash(bak));
                     updateImage.setValid(true);
@@ -214,28 +351,45 @@ public class PresetUseCases {
             }
         }
         imageService.saveImage(toSave, false);
-*/
     }
 
+    /**
+     * RESURRECTED (2026, adapted from the pre-split original). DB repair for MP4 images
+     * flagged invalid ({@code image.valid = false, type = 'mp4'}) — these got wrong hashes
+     * before the MP4 hashing fix. For each, finds an on-disk instance under the target root
+     * whose size still matches the DB record and recomputes the hash:
+     * <ul>
+     *   <li>no other image row has the recomputed hash → correct this row in place
+     *       ({@link Image#correctHash});</li>
+     *   <li>another row already owns the hash and the original-name check passes →
+     *       re-point this row's media files at it and delete it ({@code ImageDAOImplHib.merge});</li>
+     *   <li>otherwise count it as unresolved (printed at the end).</li>
+     * </ul>
+     *
+     * <p>Mutates the {@code image} and {@code media_file} tables; never writes files.
+     * TODO(from the original): the merge guard compares {@code getOriginalFilename()} against
+     * {@code getOriginalFileHash()} — suspected typo for {@code getOriginalFilename()}, which
+     * would make the merge branch nearly unreachable. Preserved as-is (made null-safe) until
+     * verified against real data.
+     */
     private static void repairMP4() {
 //        Path target = Paths.get("G:\\Pictures\\Photos");
 //        Path target = Paths.get("H:\\Képek\\Photos");
-/*
         Path target = Paths.get("I:\\Photos");
         DriveService driveService = new DriveService();
         ImageService imageService = new ImageService();
         ImageDAOImplHib imageDAO = new ImageDAOImplHib();
-        MediafileDAO mediafileDAO = new MediafileDAOImplHib();
+        MediaFileInstanceDAO mediaFileInstanceDAO = new MediaFileInstanceDAOImplHib();
         final Drive targetDrive = driveService.getLocalDrive(target.toString().substring(0, 1));
         List<Image> updateImages = imageDAO.getInvalid();
-//        Set<Image> toSave = new HashSet<>();
         int i = 0;
         outerloop:
         for (Image updateImage : updateImages) {
-            List<MediaFile> filesInTarget = mediafileDAO.getMediaFilesFromPathOfImage(updateImage, targetDrive, target);
-            for (MediaFile mediaFile : filesInTarget) {
-                File file = mediaFile.getFilePath().toFile();
-                if (file.exists() && file.length() == mediaFile.getSize()) {
+            List<MediaFileInstance> filesInTarget = mediaFileInstanceDAO.getMediaFilesFromPathOfImage(updateImage, targetDrive, target);
+            for (MediaFileInstance mediaFileInstance : filesInTarget) {
+                File file = mediaFileInstance.getFilePath().toFile();
+                if (file.exists() && mediaFileInstance.getMediaFileVersion() != null
+                        && file.length() == mediaFileInstance.getMediaFileVersion().getSize()) {
                     ImageDTO hash = getHash(file);
                     Image imageByHash = imageDAO.getImageByHash(hash, false);
                     if (imageByHash == null) {
@@ -243,7 +397,9 @@ public class PresetUseCases {
                         imageService.saveImage(updateImage);
                         continue outerloop;
                     } else {
-                        if ((updateImage.getOriginalFilename() == null && imageByHash.getOriginalFilename() == null) || updateImage.getOriginalFilename().equals(imageByHash.getOriginalFileHash())) {
+                        if ((updateImage.getOriginalFilename() == null && imageByHash.getOriginalFilename() == null)
+                                || (updateImage.getOriginalFilename() != null
+                                    && updateImage.getOriginalFilename().equals(imageByHash.getOriginalFileHash()))) {
                             imageDAO.merge(imageByHash, updateImage);
                             continue outerloop;
                         } else {
@@ -253,12 +409,20 @@ public class PresetUseCases {
                 }
             }
         }
-//        imageService.saveImage(toSave, false);
-        System.out.println(i);
-*/
-
+        System.out.println(i + " invalid mp4 image(s) could not be repaired");
     }
 
+    /**
+     * DORMANT (pre-DB rename pipeline; "ősnév" = ancestral/original name). Walked the
+     * subdirectories of a duplicates folder ({@code Régi képek\Dupla\Képek}), batch-read
+     * EXIF via exiftool (100 files per call), wrapped each file in an
+     * {@code AnalyzingMediaFile} and either moved/copied it to its canonical V5 name under
+     * the target root or logged why it couldn't be processed.
+     *
+     * <p>Not resurrected: the {@code AnalyzingMediaFile(Meta)} constructor it needs no longer
+     * exists (the body already carries a {@code TODO null!} placeholder from that API break),
+     * and the flow is superseded by {@code RenameService}/{@code ImportService}.
+     */
     private void osNev() {
 /*        ZoneId zone = ZoneId.systemDefault();
         int copyOrMove = MOVE;
@@ -310,6 +474,14 @@ public class PresetUseCases {
         }*/
     }
 
+    /**
+     * SCRATCHPAD — a graveyard of nested commented experiments, kept for reference only.
+     * Layers found inside (newest first): rename-table listing for an import folder;
+     * EXIF diff between an original and a damaged JPG; directory-content metadata dump;
+     * Java-vs-PowerShell full-hash benchmark over a RAW folder; a one-off V5 file move;
+     * corrupt-JPG hash probe; exiftool output diff between two shots of the same frame;
+     * directory-tree hash log via {@link #getDirHash}.
+     */
     public void test() {
 /*        List<String> directories = defaultImportDirectories(new File("G:\\Pictures\\Photos\\Új\\Umag"));
         listOnScreen(createMediafileTable(fileRenameList(directories)));
@@ -524,6 +696,10 @@ public class PresetUseCases {
 
     }
 
+    /**
+     * LIVE helper. Wraps a {@link JProgressBar} in a modeless Swing dialog so the
+     * long-running utilities in this class can show progress without a JavaFX UI.
+     */
     public static JDialog progressDiag(JProgressBar bar) {
         JDialog progressDialog = new JDialog(null, Dialog.ModalityType.MODELESS);
         JPanel newContentPane = new JPanel();
@@ -537,7 +713,20 @@ public class PresetUseCases {
         return progressDialog;
     }
 
+    /**
+     * DORMANT (old schema). Disaster recovery from a botched V5 rename that left files
+     * named {@code ...-null}: walked {@code E:\Képek}, extracted the 32-char media hash
+     * embedded at position 39–71 of each broken filename, looked up the original filename
+     * by hash on drive 7, and — when the match was unique and looked like a Sony RAW name
+     * ({@code D.C#####.ARW}) — moved the file back to its original name.
+     *
+     * <p>Body commented out (was live but guaranteed to NPE): its lookup,
+     * {@code MediaFileInstanceDAOImplHib.getByHash}, is itself commented out and queries the
+     * dropped {@code image_id_oldtodel} column. Resurrecting would need a hash lookup against
+     * the current {@code media_file_version.filehash}/{@code image} tables.
+     */
     private static void recover()  {
+/*
         Path path = Paths.get("E:\\Képek");
         MediaFileInstanceDAOImplHib dao = new MediaFileInstanceDAOImplHib();
         try {
@@ -577,15 +766,21 @@ public class PresetUseCases {
         } catch (IOException e) {
             e.printStackTrace();
         }
-
+*/
     }
 
     /**
-     * Media Hash
-     * Hash
-     * File
+     * DORMANT (pre-split entity model; superseded by {@code BaselineScan}/{@code ImportService}).
+     * The original full library scan/refresh: walked a root (optionally filtered by extension),
+     * registered folders and media files into the DB, computed media + full hashes, read EXIF,
+     * attached XMP sidecars for RAWs, added EXIF backups to original JPGs, renamed files to
+     * their canonical names, batch-persisted every {@code blockSize} files with a Swing progress
+     * dialog and ETA logging, and finally deleted DB rows for files no longer on disk.
      *
-     * @param path
+     * <p>Not resurrected: ~200 lines against the pre-split {@code MediafileService} API; its
+     * responsibilities now live in {@code BaselineScan} (scan/hash/telemetry) and
+     * {@code ImportService} (per-file import pipeline). Kept as the reference for what the
+     * old pipeline did.
      */
 /*    private static void updateFolder(Path path, boolean original, String extension, ZoneId zone) {
         fileSizeCountTotal = 0;
@@ -808,10 +1003,17 @@ public class PresetUseCases {
     }
 */
     /**
-     * Renames each @supportedMediaFileType to "hash + name"
-     * @param dir
-     * @param str
-     * @return the string log of "hash + name" data
+     * LIVE, DESTRUCTIVE. Recursively walks {@code dir} and, for every supported image file,
+     * computes the media hash, appends a {@code "<hash>\t<path>"} line to {@code str}, and
+     * <b>renames the file on disk to {@code <mediaHash><originalName>}</b>. Used once to
+     * fingerprint a directory tree for out-of-DB duplicate comparison.
+     *
+     * <p>The rename is not reversible from the log alone if it is not saved — persist the
+     * returned buffer (see the {@code hash.txt} writer in {@link #test}) before running.
+     *
+     * @param dir root directory to walk
+     * @param str accumulator the log lines are appended to across recursive calls
+     * @return the accumulated "hash + name" log
      */
     private StringBuffer getDirHash(File dir, StringBuffer str) {
         if(dir.isDirectory()) {
@@ -835,6 +1037,16 @@ public class PresetUseCases {
         return str;
     }
 
+    /**
+     * LIVE (targets the legacy {@code media_file_old} table). Walks the hardcoded photo root,
+     * MD5-hashes every image, reads its EXIF {@code SequenceNumber} via exiftool (−1 = tag
+     * missing, 0 = present but empty), and writes {@code e:\sequence.csv} full of
+     * {@code UPDATE media_file_old SET shotnumber = ...} statements keyed by image hash —
+     * the backfill that distinguishes burst shots sharing one timestamp.
+     *
+     * <p>Read-only on disk and DB; the generated SQL targets the old schema, so rewrite the
+     * UPDATE template before using it against current tables.
+     */
     private static void ReadSequence() {
         File dir = new File("T:\\G\\Pictures\\Photos");
 //        File dir = new File("t:\\G\\Pictures\\Photos\\V5\\Dupla\\KépekÚj\\2015-07-25 - 2015-07-25 Strasburg\\");
