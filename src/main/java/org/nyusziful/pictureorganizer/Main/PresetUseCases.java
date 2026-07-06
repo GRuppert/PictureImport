@@ -57,6 +57,15 @@ import static org.nyusziful.pictureorganizer.UI.StaticTools.*;
  * files under the hardcoded paths. Review the target paths and the DB mode
  * ({@link JPAConnection#setMode}) before every run, and do not run them while a
  * classification writer-freeze ({@code ClassificationLock}) is active.
+ *
+ * <p><b>Promote on touch:</b> this class is a transitional catalog, not a destination.
+ * Whenever a tool here is next actually needed, promote it instead of running it as-is:
+ * move it to its own class in a {@code Main.tools} package behind a small interface
+ * ({@code name()}, {@code description()}, {@code destructive()}, {@code run(String[] args)}),
+ * and turn its hardcoded paths/IDs into arguments whose defaults are today's values —
+ * {@code BaselineScan} ({@code <root> [--sample ...] [--force]}) is the house pattern to copy.
+ * Once a dormant method's javadoc records what it did, its commented body can be deleted;
+ * git history is the archive, the javadoc is the index.
  */
 public class PresetUseCases {
     private static long fileSizeCountTotal = 0;
