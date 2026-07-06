@@ -8,6 +8,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityTransaction;
 import jakarta.persistence.TypedQuery;
 import org.nyusziful.pictureorganizer.DAL.JPAConnection;
+import org.nyusziful.pictureorganizer.Service.Hash.MediaFileHash;
 
 import java.util.List;
 
@@ -49,6 +50,10 @@ public class MediaFileDAOImplHib extends CRUDDAOImpHib<MediaFile> implements Med
 
     @Override
     public MediaFile getMediafileByImage(String hash, String type, Integer shotnumber, boolean batch) {
+        // Sentinel odids (EMPTYHASH/UNKNOWN — unhashable files) are placeholders, not
+        // identities: with the NULL-safe shotnumber match below, looking them up would
+        // merge every broken file into one media_file. Broken files get their own.
+        if (MediaFileHash.isSentinel(hash)) return null;
         EntityManager entityManager = jpaConnection().getEntityManager();
         EntityTransaction transaction = entityManager.getTransaction();
         List<Integer> results;

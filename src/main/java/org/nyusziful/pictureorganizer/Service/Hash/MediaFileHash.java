@@ -26,6 +26,14 @@ import org.nyusziful.pictureorganizer.UI.StaticTools;
 public class MediaFileHash {
     public static String EMPTYHASH = "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX";
     public static String UNKNOWN = "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ";
+
+    /** Sentinel hashes (EMPTYHASH/UNKNOWN) mark unhashable files — placeholders, not
+     *  identities; they must never cluster or dedup. Prefix match per the established
+     *  XXXXX%/ZZZZZ% convention; real digests are hex so no collision is possible. */
+    public static boolean isSentinel(String hash) {
+        return hash != null && (hash.startsWith("XXXXX") || hash.startsWith("ZZZZZ"));
+    }
+
     public enum Type {
         MP4 ("mp4", new String[] {"mp4", "3gp"}),
         JPG ("jpg", new String[] {"jpg", "jpeg"}),
