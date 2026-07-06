@@ -49,7 +49,9 @@ public class JPAConnection {
      * rebuilds from the Liquibase changelog).
      *
      * <p>The override is restricted to {@code [A-Za-z0-9_]} because the name is
-     * concatenated into the {@code CREATE DATABASE} statement.
+     * concatenated into the {@code CREATE DATABASE} statement. Destructive test helpers
+     * (drop/truncate) additionally require the name to end with {@code _test} — an
+     * overridden schema is safe from the test bootstrap unless named as a test schema.
      */
     public static String schemaName() {
         String override = System.getProperty("porg.db.schema");
@@ -179,13 +181,17 @@ public class JPAConnection {
         }
     }
 
-    /** Safety net: destructive helpers (drop/truncate) must only ever touch a TEST schema. */
+    /** Safety net: destructive helpers (drop/truncate) must only ever touch a TEST schema.
+     *  Allowlist, not blocklist: anything not ending in "_test" is refused. Surefire
+     *  inherits -D flags, so {@code mvn test -Dporg.db.schema=<live schema>} would
+     *  otherwise aim the test bootstrap's DROP DATABASE at that live schema. */
     private static void assertTestSchema() {
         if (mode != DBMode.TEST)
             throw new IllegalStateException("Destructive test-schema op requested outside TEST mode");
         String s = schemaName();
-        if (s.equals("pictureorganizer") || s.equals("devpictureorganizer"))
-            throw new IllegalStateException("Refusing destructive op on non-test schema: " + s);
+        if (!s.endsWith("_test"))
+            throw new IllegalStateException(
+                    "Refusing destructive op on schema '" + s + "': test schemas must end with _test");
     }
 
     /** {@code CREATE DATABASE IF NOT EXISTS} with the case-sensitive collation, via a
